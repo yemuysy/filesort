@@ -2,11 +2,18 @@
 #[cfg(windows)]
 mod boxes;
 #[cfg(windows)]
+mod desktop_lease;
+#[cfg(windows)]
 mod drag_out;
 #[cfg(windows)]
 mod drop_target;
 #[cfg(windows)]
 mod integration;
+#[cfg(windows)]
+mod loose;
+#[cfg(windows)]
+mod loose_tiles;
+mod memory;
 #[cfg(windows)]
 mod positions;
 #[cfg(windows)]
@@ -209,6 +216,10 @@ async fn desktop_layout(data: Option<String>) -> Result<Option<String>> {
 }
 fn main() {
     #[cfg(windows)]
+    if desktop_lease::guard_mode() {
+        return;
+    }
+    #[cfg(windows)]
     let Some(instance) = integration::Instance::first() else {
         return;
     };
@@ -223,7 +234,7 @@ fn main() {
             #[cfg(windows)]
             {
                 instance.listen(_app.handle().clone());
-                positions::setup();
+                positions::setup(_app.handle().clone());
                 tray::setup(_app);
             }
             Ok(())
@@ -241,7 +252,7 @@ fn main() {
             }
             #[cfg(windows)]
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
-                let _ = positions::restore();
+                loose::shutdown();
                 use tauri::Manager;
                 for w in window
                     .webview_windows()
@@ -255,6 +266,7 @@ fn main() {
             let _ = (window, event);
         })
         .invoke_handler(tauri::generate_handler![
+            memory::webview_memory,
             versions::release_info,
             versions::release_task,
             #[cfg(windows)]

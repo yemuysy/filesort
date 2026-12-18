@@ -14,8 +14,8 @@ use windows::{
             SystemServices::MODIFIERKEYS_FLAGS,
         },
         UI::Shell::{
-            DragQueryFileW, IShellItemArray, SHCreateShellItemArrayFromDataObject, HDROP,
-            SIGDN_FILESYSPATH,
+            DragQueryFileW, IShellItemArray, SHCreateShellItemArrayFromDataObject,
+            SHGetIDListFromObject, HDROP, SIGDN_FILESYSPATH,
         },
     },
 };
@@ -54,35 +54,72 @@ fn read_paths(data: &IDataObject) -> Vec<PathBuf> {
                 return paths;
             }
         }
-        let Ok(array): Result<IShellItemArray> = SHCreateShellItemArrayFromDataObject(data) else {
-            return vec![];
+        Vec::new()
+    }
+}
+#[derive(Default)]
+struct Selection {
+    paths: Vec<PathBuf>,
+    bin: bool,
+}
+impl Selection {
+    fn len(&self) -> usize {
+        self.paths.len() + usize::from(self.bin)
+    }
+    fn ids(&self) -> filesort::Result<Vec<String>> {
+        let mut ids = if self.paths.is_empty() {
+            vec![]
+        } else {
+            filesort::desktop::references::add(&self.paths)?
         };
-        let count = array.GetCount().unwrap_or(0);
-        if count > 5000 {
-            return vec![];
+        if self.bin {
+            ids.push(filesort::desktop::recycle::id());
         }
-        let mut paths = vec![];
+        Ok(ids)
+    }
+}
+// Prefer the shell array: HDROP cannot represent a virtual item in a mixed selection.
+fn selection(data: &IDataObject) -> Option<Selection> {
+    unsafe {
+        let Ok(array): Result<IShellItemArray> = SHCreateShellItemArrayFromDataObject(data) else {
+            let paths = read_paths(data);
+            return (!paths.is_empty()).then_some(Selection { paths, bin: false });
+        };
+        let count = array.GetCount().ok()?;
+        if !(1..=5000).contains(&count) {
+            return None;
+        }
+        let mut items = Selection::default();
         for n in 0..count {
-            let Ok(ptr) = array
-                .GetItemAt(n)
-                .and_then(|i| i.GetDisplayName(SIGDN_FILESYSPATH))
-            else {
-                return vec![];
-            };
-            let path = PathBuf::from(std::ffi::OsString::from_wide(ptr.as_wide()));
-            CoTaskMemFree(Some(ptr.0.cast()));
-            paths.push(path);
+            let item = array.GetItemAt(n).ok()?;
+            if let Ok(ptr) = item.GetDisplayName(SIGDN_FILESYSPATH) {
+                let path = PathBuf::from(std::ffi::OsString::from_wide(ptr.as_wide()));
+                CoTaskMemFree(Some(ptr.0.cast()));
+                if path.as_os_str().is_empty() {
+                    return None;
+                }
+                items.paths.push(path);
+            } else {
+                let pidl = crate::positions::Id(SHGetIDListFromObject(&item).ok()?);
+                if items.bin || !filesort::desktop::recycle::matches(pidl.0) {
+                    return None;
+                }
+                items.bin = true;
+            }
         }
-        paths
+        Some(items)
     }
 }
 pub fn accept(w: WebviewWindow, paths: Vec<PathBuf>) {
+    deliver(w, Selection { paths, bin: false })
+}
+fn deliver(w: WebviewWindow, items: Selection) {
     tauri::async_runtime::spawn_blocking(move || {
-        let ids = filesort::desktop::references::add(&paths).unwrap_or_default();
+        let ids = items.ids().unwrap_or_default();
         let _ = w.eval(format!(
             "window.boxDrop?.({},{})",
             serde_json::json!(ids),
-            paths.len()
+            items.len()
         ));
     });
 }
@@ -103,7 +140,7 @@ impl IDropTarget_Impl for Target_Impl {
         let Some(out) = (unsafe { out.as_mut() }) else {
             return Ok(());
         };
-        let ok = data.as_ref().is_some_and(|d| !read_paths(d).is_empty());
+        let ok = data.as_ref().and_then(selection).is_some();
         let effect = if ok && out.0 & DROPEFFECT_COPY.0 != 0 {
             DROPEFFECT_COPY
         } else if ok && out.0 & DROPEFFECT_LINK.0 != 0 {
@@ -136,8 +173,8 @@ impl IDropTarget_Impl for Target_Impl {
         _: &POINTL,
         out: *mut DROPEFFECT,
     ) -> Result<()> {
-        let paths = data.as_ref().map(read_paths).unwrap_or_default();
-        let effect = if paths.is_empty() {
+        let items = data.as_ref().and_then(selection).unwrap_or_default();
+        let effect = if items.len() == 0 {
             DROPEFFECT_NONE
         } else {
             self.effect.get()
@@ -147,7 +184,7 @@ impl IDropTarget_Impl for Target_Impl {
         }
         self.DragLeave()?;
         if effect != DROPEFFECT_NONE {
-            accept(self.window.clone(), paths)
+            deliver(self.window.clone(), items)
         }
         Ok(())
     }

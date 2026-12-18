@@ -9,11 +9,15 @@ const desktopPane = (() => {
   let groups = defaults(),
     items = [],
     loaded = false,
+    revision = 0,
     skipped = 0,
     drag = null,
     flash = '',
     damaged = false;
   const title = (g) => g.name || t(g.key);
+  const itemName = (i) => (i.kind === 'recycleBin' ? t('recycleBin') : i.name);
+  const itemSource = (i) =>
+    t(i.kind === 'recycleBin' ? 'systemItem' : i.external ? 'boxLocal' : i.public ? 'sharedDesktop' : 'mine');
   function parse(raw) {
     const data = JSON.parse(raw);
     if (data?.version !== 1 || !Array.isArray(data.groups) || data.groups.length > 106)
@@ -105,7 +109,10 @@ const desktopPane = (() => {
           free.delete(id);
         }
       }
-    for (const item of free.values()) map.get(item.kind).push(item);
+    // A system item only appears in a box the user has chosen. It never adds a layout group.
+    for (const item of free.values()) {
+      if (item.kind !== 'recycleBin') map.get(item.kind).push(item);
+    }
     return map;
   }
   function rememberOrder(g, rows) {
@@ -241,7 +248,7 @@ const desktopPane = (() => {
               g,
               partitions()
                 .get(g.key)
-                .sort((a, b) => a.name.localeCompare(b.name)),
+                .sort((a, b) => itemName(a).localeCompare(itemName(b))),
             ),
           );
         }),
@@ -300,14 +307,13 @@ const desktopPane = (() => {
       .forEach((target) => select.add(new Option(title(target), target.key)));
     select.value = g.key;
     dialog(
-      i.name,
+      itemName(i),
       'deskSave',
       () => {
         if (select.value !== g.key) move(i.id, select.value);
       },
-      t(i.external ? 'boxLocal' : i.public ? 'sharedDesktop' : 'mine') +
-        ' · ' +
-        t(i.kind) +
+      itemSource(i) +
+        (i.kind === 'recycleBin' ? '' : ' · ' + t(i.kind)) +
         (i.state === 'available' ? '' : ' · ' + t(i.state)),
     );
     inputLabel('deskGroup', select);
@@ -332,10 +338,8 @@ const desktopPane = (() => {
       );
     const open = btn('deskOpen', () => launch(i));
     open.disabled = i.state === 'broken';
-    list.append(
-      open,
-      btn('deskReveal', () => launch(i, true)),
-    );
+    list.append(open);
+    if (i.kind !== 'recycleBin') list.append(btn('deskReveal', () => launch(i, true)));
   }
   async function fileLayout(restore) {
     modal.close();
@@ -426,9 +430,10 @@ const desktopPane = (() => {
     drop(box, g, i.id);
     const b = btn('deskOpen', () => launch(i), 'deskLaunch');
     const app = i.kind === 'apps',
-      short = app ? i.name.replace(/\.lnk$/i, '') : i.name;
+      short = app ? i.name.replace(/\.lnk$/i, '') : itemName(i);
     const mark = el('span', undefined, 'deskMark');
     const glyph = {
+      recycleBin: 'recycleBin',
       folders: 'folder',
       documents: 'doc',
       webLinks: 'globe',
@@ -440,15 +445,13 @@ const desktopPane = (() => {
     mark.classList.add(app ? 'tone' + (parseInt(i.id.slice(0, 4), 16) % 6) : i.kind);
     mark.setAttribute('aria-hidden', 'true');
     const text = el('span', undefined, 'deskLabel');
-    const sub =
-      t(i.external ? 'boxLocal' : i.public ? 'sharedDesktop' : 'mine') +
-      (i.state !== 'available' ? ' · ' + t(i.state) : '');
+    const sub = itemSource(i) + (i.state !== 'available' ? ' · ' + t(i.state) : '');
     text.append(el('strong', short), el('small', i.state === 'available' ? sub : t(i.state)));
     b.replaceChildren(mark, text);
-    label(b, t('deskOpen') + ' · ' + i.name + ' · ' + sub);
+    label(b, t('deskOpen') + ' · ' + itemName(i) + ' · ' + sub);
     if (i.state === 'broken') {
       box.classList.add('broken');
-      label(b, t('deskOptions', { name: i.name }) + ' · ' + sub);
+      label(b, t('deskOptions', { name: itemName(i) }) + ' · ' + sub);
       b.onclick = () => options(i, g);
     }
     b.onkeydown = (e) => {
@@ -462,7 +465,7 @@ const desktopPane = (() => {
     };
     box.append(
       b,
-      more(i.name, () => options(i, g)),
+      more(itemName(i), () => options(i, g)),
     );
     return box;
   }
@@ -503,7 +506,7 @@ const desktopPane = (() => {
       const all = byGroup.get(g.key);
       const list = all.filter(
         (i) =>
-          (!q || (i.name + ' ' + title(g)).toLowerCase().includes(q)) &&
+          (!q || (itemName(i) + ' ' + title(g)).toLowerCase().includes(q)) &&
           (scope === 'all' ||
             (scope === 'broken' ? i.state === 'broken' : i.public === (scope === 'public'))),
       );
@@ -582,6 +585,7 @@ const desktopPane = (() => {
       try {
         const result = await invoke('desktop_list');
         items = result.items;
+        revision++;
         skipped = result.skipped;
       } catch (e) {
         items = [];
@@ -657,6 +661,9 @@ const desktopPane = (() => {
     snapshot,
     transfer,
     inventory: () => items,
+    get revision() {
+      return revision;
+    },
     dialog,
     btn,
     edit,

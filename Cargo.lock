@@ -754,7 +754,7 @@ dependencies = [
 
 [[package]]
 name = "filesort"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "dirs",
@@ -768,6 +768,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tempfile",
+ "webview2-com",
  "windows",
  "windows-core",
  "windows-sys 0.61.2",

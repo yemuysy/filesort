@@ -1,6 +1,6 @@
 [package]
 name = "filesort"
-version = "0.4.2"
+version = "0.5.0"
 edition = "2021"
 license = "MIT"
 description = "Preview and undo file organization"
@@ -37,3 +37,4 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation","Win32_Graphi
 png = "0.18.1"
 tauri = { version = "2.13.1", features = ["tray-icon"], optional = true }
 windows-core = "0.62.2"
+webview2-com = "0.39.1"

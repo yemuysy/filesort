@@ -907,3 +907,5 @@ mod tests {
         assert!(a.join("x.png").exists());
     }
 }
+
+pub mod loose_layout;

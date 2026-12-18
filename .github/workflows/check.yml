@@ -30,6 +30,7 @@ jobs:
       - run: node --check ui/desk.js
       - run: node --check ui/box-hub.js
       - run: node --check ui/box.js
+      - run: node --check ui/memory.js
       - run: node tests/messages.cjs
       - run: cargo fmt --check
       - run: cargo test --locked --no-default-features

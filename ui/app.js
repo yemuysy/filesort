@@ -2,6 +2,7 @@
 const $ = (id) => document.getElementById(id);
 const icons = {
   doc: "M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4",picture:"M3 4h18v16H3zM3 16l5-5 4 4 3-3 6 6M15 8a1 1 0 1 1 2 0 1 1 0 1 1-2 0",
+  recycleBin: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
   monitor:'M3 4h18v13H3zM12 17v4m-5 0h10',
   plus:'M12 5v14M5 12h14',
   layout:'M4 7h9m4 0h3M4 17h3m4 0h9M13 4v6m-6 4v6',

@@ -182,6 +182,10 @@ dialog input {
   background: var(--hover);
   cursor: text;
 }
+dialog button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
 dialog button:last-child {
   margin-bottom: 2px;
 }

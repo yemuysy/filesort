@@ -158,6 +158,7 @@
 .deskMark.tone5 {
   background: #3f577e;
 }
+.deskMark.recycleBin,
 .deskMark.folders,
 .deskMark.documents {
   color: var(--accent);

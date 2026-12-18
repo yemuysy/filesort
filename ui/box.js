@@ -14,6 +14,8 @@
     cache = new Map();
   let rows = [],
     choices = [],
+    binOwner,
+    revision,
     timer,
     storageTimer,
     loaded = false,
@@ -117,6 +119,9 @@
       command(t('boxTint'), transparency);
       command(t('boxRename'), rename);
       command(t('boxAdd'), browse);
+      const moveBin = binOwner && binOwner !== key;
+      command(t(moveBin ? 'boxMoveBin' : 'boxAddBin'), () => send('addRecycleBin')).disabled =
+        binOwner === key;
       command(t('boxCreate'), () => main(true));
       command(t('boxReload'), () => send('refresh'));
       command(t('boxMain'), () => main());
@@ -170,7 +175,8 @@
   }
   function tools(i) {
     menu(() => {
-      command(t('deskReveal'), () => open(i, true));
+      if (i.kind === 'recycleBin') command(t('deskOpen'), () => open(i));
+      else command(t('deskReveal'), () => open(i, true));
       for (const g of choices.filter((g) => g.key !== key))
         command(t('boxMove') + ' · ' + g.name, () => transfer(i, g.key));
       command(t('boxRemove'), () => transfer(i, null));
@@ -188,9 +194,11 @@
       .filter((i) => !cache.has(i.id + i.stamp) && i.state === 'available')
       .slice(0, 64);
     if (!todo.length) return;
+    const generation = revision;
     const refs = new Map(todo.map((i) => [i.id, i.stamp]));
     try {
       const files = await invoke('box_icons', { ids: todo.map((i) => i.id) });
+      if (generation !== revision) return;
       for (const [id, data] of files) {
         if (!refs.has(id)) continue;
         const url =
@@ -206,7 +214,9 @@
     const b = document.createElement('button'),
       mark = document.createElement('i'),
       name = document.createElement('span');
-    const display = i.name.replace(/\.lnk$/i, '');
+    const bin = i.kind === 'recycleBin';
+    const title = bin ? t('recycleBin') : i.name;
+    const display = title.replace(/\.lnk$/i, '');
     name.textContent = display;
     mark.textContent = i.state === 'broken' ? '!' : Array.from(display)[0]?.toUpperCase() || '•';
     b.append(mark, name);
@@ -215,9 +225,9 @@
     b.className = i.state;
     label(
       b,
-      i.name +
+      title +
         ' · ' +
-        t(i.external ? 'boxLocal' : i.public ? 'sharedDesktop' : 'mine') +
+        t(bin ? 'systemItem' : i.external ? 'boxLocal' : i.public ? 'sharedDesktop' : 'mine') +
         (i.state === 'available' ? '' : ' · ' + t(i.state)),
     );
     if (cache.has(i.id + i.stamp)) setIcon(b, cache.get(i.id + i.stamp));
@@ -308,7 +318,7 @@
       if (drag?.owner !== b || drag.id !== e.pointerId || suppress) return;
       if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
         suppress = true;
-        note(i.external ? 'boxDragLocal' : 'boxDragOut');
+        note(bin ? 'boxDragBin' : i.external ? 'boxDragLocal' : 'boxDragOut');
         b.classList.add('dragging');
       }
     };
@@ -343,6 +353,12 @@
     lang = data.lang;
     rows = data.rows;
     choices = data.choices;
+    binOwner = data.binOwner;
+    // The shell can change the full/empty icon without changing the item's ID or stamp.
+    if (revision !== data.revision) {
+      revision = data.revision;
+      for (const i of rows) if (i.kind === 'recycleBin') cache.delete(i.id + i.stamp);
+    }
     document.documentElement.lang = lang ? 'en' : 'zh-CN';
     document.title = $('name').textContent = data.group.name;
     $('name').title = t('boxHint');
@@ -434,7 +450,7 @@
   hub.onmessage = ({ data: m }) => {
     if (m?.key !== key) return;
     if (m.type === 'state') render(m);
-    if (m.added) note('boxAdded', m.added);
+    if (m.added) note(m.added === 1 ? 'boxAddedOne' : 'boxAdded', m.added);
     if (m.error) note(m.error);
   };
   send('ready');

@@ -20,6 +20,16 @@ const fakeRows = current[2].map((name, i) => ({
   state: 'available',
   public: false,
 }));
+const recycle = {
+  name: 'Recycle Bin',
+  kind: 'recycleBin',
+  id: 'e'.repeat(64),
+  stamp: 'a'.repeat(64),
+  state: 'available',
+  public: false,
+  external: false,
+};
+let binOpens = 0, binIcons = 0, channel;
 window.__TAURI__ = {
   core: {
     invoke: async (name, m) => {
@@ -27,7 +37,16 @@ window.__TAURI__ = {
       if (name === 'box_action' && m.action === 'bounds') return { x: 20, y: 20, w: 420, h: 260 };
       if (name === 'box_action' && m.action === 'target') return target;
       if (name === 'box_drag_watch') return watchResult;
-      if (name === 'box_icons') return [];
+      if (name === 'box_icons') {
+        if (!m.ids.includes(recycle.id)) return [];
+        binIcons++;
+        const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+        return [[recycle.id, Array.from(atob(png), (c) => c.charCodeAt(0))]];
+      }
+      if (name === 'desktop_open' && m.id === recycle.id && m.stamp === recycle.stamp && !m.reveal) {
+        binOpens++;
+        return;
+      }
       throw Error(name);
     },
   },
@@ -36,6 +55,9 @@ let target = 'desktop';
 let watchResult = null;
 const sent = [];
 window.BroadcastChannel = class {
+  constructor() {
+    channel = this;
+  }
   postMessage(m) {
     sent.push(m);
     if (m.action === 'ready')
@@ -105,6 +127,50 @@ window.addEventListener('load', async () => {
     if (fire('dragover') || fire('drop') || sent.at(-1).names.length !== 2) throw Error('drag');
     window.boxDrop(['a', 'b'], 2);
     if (sent.at(-1).ids.length !== 2) throw Error('native batch');
+    const key = 'custom' + pane;
+    const show = (rows, binOwner, revision = 1) =>
+      channel.onmessage({
+        data: {
+          type: 'state', key, lang: locale, group: { name: current[locale] },
+          rows, choices: [], binOwner, revision,
+        },
+      });
+    const command = (text) =>
+      [...get('options').querySelectorAll('button')].find((b) => b.textContent === text);
+    const addBin = locale ? 'Add Recycle Bin' : '添加回收站';
+    get('menu').click();
+    command(addBin).click();
+    if (sent.at(-1).action !== 'addRecycleBin') throw Error('menu add bin');
+    show(fakeRows, 'custom99');
+    get('menu').click();
+    command(locale ? 'Move Recycle Bin Here' : '将回收站移到此格子').click();
+    if (sent.at(-1).action !== 'addRecycleBin') throw Error('menu move bin');
+    window.boxDrop([recycle.id], 1);
+    if (sent.at(-1).ids?.[0] !== recycle.id) throw Error('native bin drop');
+    show([recycle], key);
+    await new Promise((r) => setTimeout(r, 10));
+    const binButton = () => get('grid').querySelector('button');
+    if (!binButton().title.includes(locale ? 'Recycle Bin · System item' : '回收站 · 系统项目'))
+      throw Error('localized bin title');
+    if (!binButton().querySelector('img') || binIcons !== 1) throw Error('load bin icon');
+    show([recycle], key);
+    if (binIcons !== 1) throw Error('reuse bin icon');
+    show([recycle], key, 2);
+    if (binIcons !== 2) throw Error('refresh bin icon');
+    binButton().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    binButton().setPointerCapture = () => {};
+    binButton().onpointerdown(start);
+    await binButton().onpointerup(start);
+    binButton().dispatchEvent(new MouseEvent('dblclick'));
+    if (binOpens !== 2) throw Error('open bin by keyboard and double click');
+    get('menu').click();
+    if (!command(addBin)?.disabled) throw Error('no duplicate bin');
+    get('close').click();
+    binButton().dispatchEvent(new MouseEvent('contextmenu', { cancelable: true }));
+    if (command(locale ? 'Open containing folder' : '打开所在文件夹')) throw Error('reveal bin');
+    command(locale ? 'Remove from box' : '移出格子').click();
+    if (sent.at(-1).dest !== null || sent.at(-1).ids[0] !== recycle.id) throw Error('release bin');
+    show(fakeRows);
     get('name').dispatchEvent(new Event('dblclick'));
     get('options').querySelector('input').value = 'Demo';
     get('options').querySelector('button').click();

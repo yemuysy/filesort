@@ -67,6 +67,28 @@ let exported,
   readError = false;
 const win = location.hash.includes('win');
 let collected = [];
+const bin = {
+  name: 'Recycle Bin',
+  kind: 'recycleBin',
+  id: 'a'.repeat(64),
+  stamp: 'b'.repeat(64),
+  state: 'available',
+  public: false,
+  external: false,
+};
+const binLink = { ...deskSample[0], id: 'c'.repeat(64), name: 'Recycle Bin.lnk' };
+const boxMessages = [];
+let boxChannel, binAvailable = true;
+if (win) {
+  window.BroadcastChannel = class {
+    constructor() {
+      boxChannel = this;
+    }
+    postMessage(message) {
+      boxMessages.push(message);
+    }
+  };
+}
 window.sampleSettings = { background: false, collect: false, login: false, menu: false };
 window.__TAURI__ = {
   core: {
@@ -90,10 +112,15 @@ window.__TAURI__ = {
           return;
         case 'desktop_list':
           if (readError) throw 'deskUnavailable';
-          return { items: deskSample, skipped: 0 };
+          return {
+            items: win ? [...deskSample, binLink, ...(binAvailable ? [bin] : [])] : deskSample,
+            skipped: 0,
+          };
         case 'desktop_open':
           opened.push(args);
-          if (args.stamp !== 'xyz') throw 'deskChanged';
+          if (args.id === bin.id) {
+            if (args.stamp !== bin.stamp || args.reveal) throw 'deskChanged';
+          } else if (args.stamp !== 'xyz') throw 'deskChanged';
           return;
         case 'desktop_layout':
           if (args.data === null) return restoreText;
@@ -146,7 +173,7 @@ window.addEventListener('load', async () => {
       check(localStorage.getItem('locale') === loc && get('lang').value === loc, 'saved language');
       check(
         !get('deskPanel').hidden &&
-          document.querySelectorAll('[data-key^=custom] .deskTile').length === 4,
+          document.querySelectorAll('[data-key^=custom] .deskTile').length === (win ? 5 : 4),
         'saved view',
       );
       check(
@@ -154,6 +181,10 @@ window.addEventListener('load', async () => {
           document.documentElement.scrollWidth <= innerWidth,
         'width',
       );
+      if (win) {
+        const restored = document.querySelector('[data-id="' + bin.id + '"] strong');
+        check(restored?.textContent === (loc === 'zh' ? '回收站' : 'Recycle Bin'), 'bin restored');
+      }
       check(!opened.length, 'no auto launch');
       document.body.dataset.qa = 'pass';
       return;
@@ -237,6 +268,8 @@ window.addEventListener('load', async () => {
         await click('boxMenu');
         act('boxSystemOptions');
         await new Promise((r) => setTimeout(r, 25));
+        check(get('desktopLayer').type === 'checkbox', 'native layer opt in');
+        check(get('deskFields').textContent.includes(zh ? '系统排序' : 'system sorting'), 'layer disclosure');
         for (let i = 0; i < 4; i++) {
           const opt = () => document.querySelectorAll('.boxSwitch input')[i];
           check(!opt().checked, 'off by default');
@@ -252,6 +285,71 @@ window.addEventListener('load', async () => {
         const key = custom().dataset.key;
         check(!get('deskDialog').open && boxHub.has(key), 'immediate box');
         check(desktopPane.rename(key, zh ? '日常' : 'Everyday'), 'rename');
+        const message = async (data) => {
+          boxChannel.onmessage({ data: { key, ...data } });
+          await new Promise((r) => setTimeout(r, 25));
+        };
+        const binTile = () => query('[data-id="' + bin.id + '"]');
+        const binName = zh ? '回收站' : 'Recycle Bin';
+        await message({ action: 'drop', ids: [bin.id] });
+        check(tiles().length === 1 && collected[0] === bin.id, 'bin as first native drop');
+        check(binTile().querySelector('strong').textContent === binName, 'localized bin');
+        check(
+          binTile().querySelector('small').textContent === (zh ? '系统项目' : 'System item'),
+          'virtual source',
+        );
+        get('lang').value = zh ? 'en' : 'zh';
+        fire(get('lang'), 'change');
+        check(binTile().textContent.includes(zh ? 'Recycle Bin' : '回收站'), 'bin language switch');
+        get('lang').value = loc;
+        fire(get('lang'), 'change');
+        field.value = binName;
+        fire(field, 'input');
+        check(tiles().length === 1, 'search bin');
+        field.value = '';
+        fire(field, 'input');
+        binTile().querySelector('.more').click();
+        check(!query('#deskDialog [data-do=deskReveal]'), 'no containing folder for bin');
+        act('deskOpen');
+        check(opened.at(-1)?.id === bin.id && !opened.at(-1).reveal, 'open bin');
+        await message({ action: 'transfer', ids: [bin.id], dest: null });
+        check(!binTile() && !collected.length, 'release last bin');
+        await message({ action: 'names', names: ['Recycle Bin'] });
+        check(collected[0] === binLink.id && !binTile(), 'file name cannot select system item');
+        await message({ action: 'transfer', ids: [binLink.id], dest: null });
+        binAvailable = false;
+        await message({ action: 'addRecycleBin' });
+        check(boxMessages.at(-1).error === 'boxBinUnavailable', 'missing bin');
+        binAvailable = true;
+        await message({ action: 'addRecycleBin', ids: [binLink.id] });
+        check(tiles().length === 1 && !!binTile(), 'menu resolves native bin');
+        await message({ action: 'addRecycleBin' });
+        check(tiles().length === 1 && collected.length === 1, 'no duplicate bin');
+        const other = desktopPane.emptyBox();
+        await boxHub.show(other);
+        await message({ key: other, action: 'addRecycleBin' });
+        check(binTile().closest('section').dataset.key === other, 'move bin between boxes');
+        await message({ key: other, action: 'transfer', ids: [bin.id], dest: key });
+        check(tiles().length === 1 && binTile().closest('section').dataset.key === key, 'return bin');
+        await boxHub.toggle(other);
+        desktopPane.layouts();
+        act('deskExport');
+        await new Promise((r) => setTimeout(r, 25));
+        const layout = JSON.parse(exported);
+        check(
+          layout.version === 1 && layout.groups.filter((g) => g.ids.includes(bin.id)).length === 1 &&
+            !exported.includes('Recycle Bin') && !exported.includes('回收站') &&
+            !exported.includes(bin.stamp),
+          'bin layout only stores ID',
+        );
+        await message({ action: 'transfer', ids: [bin.id], dest: null });
+        restoreText = exported;
+        desktopPane.layouts();
+        act('deskRestore');
+        await new Promise((r) => setTimeout(r, 25));
+        act('deskRestore');
+        check(!!binTile(), 'bin import');
+        check(desktopPane.transfer([bin.id], null), 'remove bin after import');
         const links = deskSample.slice(0, 4).map((i) => i.id);
         check(desktopPane.transfer(links, key), 'batch');
         await new Promise((r) => setTimeout(r, 20));
@@ -262,6 +360,8 @@ window.addEventListener('load', async () => {
         await boxHub.toggle(key);
         await new Promise((r) => setTimeout(r, 20));
         check(collected.length === 4, 'reopened');
+        await message({ action: 'addRecycleBin' });
+        check(tiles().length === 5 && collected.includes(bin.id), 'bin alongside shortcuts');
         check(!query('[data-key=documents]') && !query('[data-key=folders]'), 'custom only');
         sessionStorage.setItem('verifyDesk', '1');
         location.reload();

@@ -2,9 +2,7 @@
 use filesort::{desktop, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{
-    collections::HashSet, mem::size_of, os::windows::ffi::OsStrExt, path::Path, ptr::null_mut,
-};
+use std::{collections::HashSet, mem::size_of, os::windows::ffi::OsStrExt, ptr::null_mut};
 use tauri::{
     DragDropEvent, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
@@ -314,22 +312,27 @@ pub async fn box_action(
     Ok(Value::Null)
 }
 
-fn icon(path: &Path) -> Option<Vec<u8>> {
-    let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    let mut file = SHFILEINFOW::default();
+fn icon(item: &desktop::Entry) -> Option<Vec<u8>> {
     let mut info = ICONINFO::default();
     // Copy the shell's color bitmap. Release all GDI objects, even on failure.
     let (mut pixels, w, h) = unsafe {
-        if SHGetFileInfoW(
-            path.as_ptr(),
-            0,
-            &mut file,
-            size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_LARGEICON,
-        ) == 0
-        {
-            return None;
-        }
+        let file = if item.kind == "recycleBin" {
+            desktop::recycle::icon()?
+        } else {
+            let mut file = SHFILEINFOW::default();
+            let path: Vec<u16> = item.path.as_os_str().encode_wide().chain(Some(0)).collect();
+            if SHGetFileInfoW(
+                path.as_ptr(),
+                0,
+                &mut file,
+                size_of::<SHFILEINFOW>() as u32,
+                SHGFI_ICON | SHGFI_LARGEICON,
+            ) == 0
+            {
+                return None;
+            }
+            file
+        };
         let ok = GetIconInfo(file.hIcon, &mut info);
         DestroyIcon(file.hIcon);
         if ok == 0 {
@@ -410,7 +413,7 @@ pub async fn box_icons(window: WebviewWindow, ids: Vec<String>) -> Result<Vec<(S
             .items
             .into_iter()
             .filter(|i| ids.contains(&i.id) && i.state == "available" && i.kind != "webLinks")
-            .filter_map(|i| icon(&i.path).map(|png| (i.id, png)))
+            .filter_map(|i| icon(&i).map(|png| (i.id, png)))
             .collect())
     })
     .await

@@ -7,6 +7,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(windows)]
+pub mod recycle;
+
 #[derive(Serialize, Debug)]
 pub struct Entry {
     pub id: String,
@@ -54,6 +57,32 @@ fn kind(p: &Path, dir: bool) -> &'static str {
         },
     }
 }
+fn desktop_id(public: bool, name: &str) -> String {
+    digest(&format!("{public}:{name}"))
+}
+
+// Match Explorer entries without loading each shortcut or resolving its target.
+#[cfg(windows)]
+pub fn shell_ids() -> Result<Vec<(PathBuf, String)>> {
+    let mut result = vec![];
+    for (public, root) in [(false, dirs::desktop_dir()), (true, win::public_desktop())] {
+        let Some(root) = root else { continue };
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries {
+            let entry = entry.map_err(|_| "deskUnavailable")?;
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if result.len() >= 10000 {
+                return Err("deskLimit");
+            }
+            result.push((entry.path(), desktop_id(public, &name)));
+        }
+    }
+    Ok(result)
+}
 fn entry(path: PathBuf, public: bool) -> Result<Option<Entry>> {
     let name = path
         .file_name()
@@ -73,7 +102,7 @@ fn entry(path: PathBuf, public: bool) -> Result<Option<Entry>> {
     if link(&meta) || !(meta.is_file() || meta.is_dir()) {
         return Err("deskUnavailable");
     }
-    let id = digest(&format!("{public}:{name}"));
+    let id = desktop_id(public, &name);
     let kind = kind(&path, meta.is_dir());
     let mut state = "available";
     if meta.is_file()
@@ -146,7 +175,11 @@ pub fn inventory() -> Result<Catalog> {
     }
     let catalog = read_roots(&roots)?;
     #[cfg(windows)]
-    let catalog = references::extend(catalog);
+    let catalog = {
+        let mut result = references::extend(catalog);
+        result.items.push(recycle::entry());
+        result
+    };
     Ok(catalog)
 }
 impl Catalog {
@@ -156,6 +189,9 @@ impl Catalog {
             .iter()
             .find(|item| item.id == id && item.stamp == stamp)
             .ok_or("deskChanged")?;
+        if item.kind == "recycleBin" {
+            return Err("deskChanged");
+        }
         if !reveal && item.state == "broken" {
             return Err("broken");
         }
@@ -163,6 +199,10 @@ impl Catalog {
     }
 }
 pub fn open(id: &str, stamp: &str, reveal: bool) -> Result<()> {
+    #[cfg(windows)]
+    if id == recycle::id() {
+        return recycle::open(stamp, reveal);
+    }
     let catalog = inventory()?;
     let file = catalog.resolve(id, stamp, reveal)?;
     let path = if reveal {
@@ -439,11 +479,9 @@ pub mod references {
         for p in inputs {
             let s = p.to_str().ok_or("boxOnly")?;
             let path = s.strip_prefix(r"\\?\").unwrap_or(s);
-            if let Some(found) = catalog
-                .items
-                .iter()
-                .find(|i| i.path.to_string_lossy().eq_ignore_ascii_case(path))
-            {
+            if let Some(found) = catalog.items.iter().find(|i| {
+                i.kind != "recycleBin" && i.path.to_string_lossy().eq_ignore_ascii_case(path)
+            }) {
                 ids.push(found.id.clone());
                 continue;
             }

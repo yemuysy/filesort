@@ -38,13 +38,26 @@ window.boxHub = (() => {
       key,
       lang,
       group,
+      revision: desk.revision,
+      binOwner: groups.find((g) => g.ids.some((id) => items.get(id)?.kind === 'recycleBin'))?.key,
       rows: group.ids.map((id) => items.get(id)).filter(Boolean),
       choices: groups.map(({ name, key }) => ({ name, key })),
     });
   }
   let lastIcons = '',
     collectQueue = Promise.resolve();
+  let restoring = false;
+  window.desktopLayerNotice = (reason) => {
+    if (reason === 'boxPositionFailed') lastIcons = '';
+    error(reason);
+    for (const key of opened) signal(key, reason);
+    if (modal.open && reason === 'boxPositionFailed') {
+      const option = document.getElementById('desktopLayer');
+      if (option) option.checked = false;
+    }
+  };
   function collect(force = false) {
+    if (restoring && !force) return;
     const ids = desk
       .snapshot()
       .filter((g) => opened.has(g.key))
@@ -55,11 +68,8 @@ window.boxHub = (() => {
     lastIcons = next;
     collectQueue = collectQueue
       .then(() => invoke('box_collect', { ids }))
-      .catch(() => {
-        lastIcons = '';
-        error('boxPositionFailed');
-        for (const key of opened) signal(key, 'boxPositionFailed');
-      });
+      .catch(() => window.desktopLayerNotice('boxPositionFailed'));
+    return collectQueue;
   }
   async function show(key, save = true, position = null) {
     if (pending.has(key) || !desk.snapshot().some((g) => g.key === key)) return;
@@ -120,6 +130,7 @@ window.boxHub = (() => {
         const field = el('input');
         field.type = 'checkbox';
         field.checked = state[action];
+        if (action === 'collect') field.id = 'desktopLayer';
         const disabled = action === 'login' && state.disabled;
         const conflict = state[action + 'Conflict'];
         field.disabled = conflict || (disabled && !field.checked);
@@ -243,13 +254,13 @@ window.boxHub = (() => {
         window.createFileSortBox();
         return;
       }
-      if (['drop', 'names'].includes(m.action)) {
+      const adding = ['drop', 'names', 'addRecycleBin'].includes(m.action);
+      if (adding) {
         for (let n = 0; busy && n < 40; n++) await new Promise((r) => setTimeout(r, 50));
       }
       if (
         busy ||
-        (document.querySelector('dialog[open]') &&
-          !['drop', 'transfer', 'names'].includes(m.action))
+        (document.querySelector('dialog[open]') && !adding && m.action !== 'transfer')
       ) {
         signal(key, 'boxBusy');
         return;
@@ -263,7 +274,7 @@ window.boxHub = (() => {
         await window.quitFileSort();
         return;
       }
-      if (['refresh', 'drop', 'names'].includes(m.action)) {
+      if (adding || m.action === 'refresh') {
         await desk.refresh();
         if (errorMessage()) {
           signal(key, 'deskUnavailable');
@@ -274,15 +285,27 @@ window.boxHub = (() => {
           return;
         }
       }
+      if (m.action === 'addRecycleBin') {
+        // Resolve the system item in the fresh native catalog, never by a dropped name.
+        const bin = desk.inventory().find((i) => i.kind === 'recycleBin' && i.state === 'available');
+        if (!bin) {
+          signal(key, 'boxBinUnavailable');
+          return;
+        }
+        if (desk.snapshot().some((g) => g.key === key && g.ids.includes(bin.id))) return;
+        m = { action: 'drop', ids: [bin.id] };
+      }
       if (m.action === 'names') {
         const ids = [];
         for (const name of m.names) {
           const matches = desk
             .inventory()
-            .filter((i) =>
-              [i.name, i.name.replace(/\.lnk$/i, '')].some(
-                (s) => s.toLowerCase() === name.toLowerCase(),
-              ),
+            .filter(
+              (i) =>
+                i.kind !== 'recycleBin' &&
+                [i.name, i.name.replace(/\.lnk$/i, '')].some(
+                  (s) => s.toLowerCase() === name.toLowerCase(),
+                ),
             );
           if (matches.length !== 1) {
             signal(key, 'boxOnly');
@@ -324,7 +347,13 @@ window.boxHub = (() => {
     while (busy) await new Promise((r) => setTimeout(r, 50));
     if (view !== 'desktop') await navigate('desktop');
     if (mode === 'restore' || mode === 'reopen') {
-      for (const key of previous()) await show(key, false);
+      restoring = true;
+      try {
+        for (const key of previous()) await show(key, false);
+      } finally {
+        restoring = false;
+        collect();
+      }
       if (!opened.size) await call(mode === 'restore' ? 'quit' : 'reveal');
     } else if (mode === 'new') {
       if (opened.size >= 12) throw 'boxLimit';
