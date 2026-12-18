@@ -25,11 +25,15 @@ window.__TAURI__ = {
     invoke: async (name, m) => {
       if (name === 'box_action' && m.action === 'id') return 'custom' + pane;
       if (name === 'box_action' && m.action === 'bounds') return { x: 20, y: 20, w: 420, h: 260 };
+      if (name === 'box_action' && m.action === 'target') return target;
+      if (name === 'box_drag_watch') return watchResult;
       if (name === 'box_icons') return [];
       throw Error(name);
     },
   },
 };
+let target = 'desktop';
+let watchResult = null;
 const sent = [];
 window.BroadcastChannel = class {
   postMessage(m) {
@@ -47,11 +51,53 @@ window.BroadcastChannel = class {
       });
   }
 };
-window.addEventListener('load', () => {
+window.addEventListener('load', async () => {
   try {
     const get = (id) => document.getElementById(id);
     if (get('name').textContent !== current[locale]) throw Error('name');
     if (get('grid').children.length !== fakeRows.length) throw Error('row count');
+    const item = get('grid').querySelector('button');
+    item.setPointerCapture = () => {};
+    item.hasPointerCapture = () => true;
+    item.releasePointerCapture = () => {};
+    const start = { button: 0, pointerId: 1, clientX: 30, clientY: 60 };
+    const outside = { ...start, clientX: innerWidth + 120 };
+    const out = async (dest) => {
+      target = dest;
+      item.onpointerdown(start);
+      item.onpointermove(outside);
+      await item.onpointerup(outside);
+    };
+    await out('desktop');
+    if (sent.at(-1).action !== 'transfer' || sent.at(-1).dest !== null) throw Error('return item');
+    await out('custom2');
+    if (sent.at(-1).dest !== 'custom2') throw Error('cross box');
+    const n = sent.length;
+    await out(null);
+    if (sent.length !== n) throw Error('ignored other app');
+    item.onpointerdown(start);
+    item.onpointermove(outside);
+    item.onpointercancel();
+    await item.onpointerup(outside);
+    if (sent.length !== n) throw Error('cancelled');
+    const mouse = { ...start, pointerType: 'mouse' };
+    target = 'desktop';
+    item.onpointerdown(mouse);
+    item.onpointermove(outside);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await item.onpointerup(outside);
+    if (sent.length !== n) throw Error('escape');
+    watchResult = { dest: 'desktop', moved: true };
+    item.onpointerdown(mouse);
+    item.onpointermove(outside);
+    item.onlostpointercapture(mouse);
+    await new Promise((r) => setTimeout(r, 90));
+    if (sent.length !== n + 1 || sent.at(-1).dest !== null) throw Error('missing mouse up');
+    item.onpointerdown(mouse);
+    item.onpointermove(outside);
+    await item.onpointerup(outside);
+    await new Promise((r) => setTimeout(r, 90));
+    if (sent.length !== n + 2) throw Error('duplicate release');
     const files = new DataTransfer();
     for (const name of ['Test.lnk', 'Demo.lnk']) files.items.add(new File([''], name));
     const fire = (type) =>

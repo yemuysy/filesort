@@ -299,3 +299,8 @@ body.receiving {
 #toast {
   pointer-events: none;
 }
+main button.dragging {
+  cursor: grabbing;
+  background: var(--hover);
+  outline: 2px dashed var(--accent);
+}

@@ -241,38 +241,97 @@
       if (e.altKey && e.key === 'ArrowRight' && n < rows.length - 1)
         transfer(i, key, rows[n + 2]?.id);
     };
+    function clear(d) {
+      if (drag !== d) return;
+      drag = null;
+      document.removeEventListener('keydown', d.escape, true);
+      b.classList.remove('dragging');
+      if (suppress) $('toast').hidden = true;
+      if (b.hasPointerCapture(d.id)) b.releasePointerCapture(d.id);
+    }
+    function commit(dest, before) {
+      if (!b.isConnected) return;
+      if (dest === 'desktop') transfer(i, null);
+      else if (dest && dest !== key) transfer(i, dest);
+      else if (dest === key) {
+        if (before !== i.id) transfer(i, key, before);
+      } else note('boxDragCancel');
+    }
+    async function watch(d) {
+      const release = await invoke('box_drag_watch').catch(() => null);
+      if (d !== drag) return;
+      d.watching = false;
+      if (release?.cancel || (!release && d.lost)) {
+        clear(d);
+        return;
+      }
+      if (!release) return;
+      // Give pointerup priority for precise ordering in the source box.
+      // A stale watcher must never commit a later gesture.
+      d.released = true;
+      setTimeout(() => {
+        if (d !== drag) return;
+        clear(d);
+        if (release.dest === key || !(suppress || release.moved)) return;
+        suppress = true;
+        commit(release.dest);
+      }, 60);
+    }
     b.onpointerdown = (e) => {
-      if (e.button === 0) {
-        suppress = false;
-        drag = { x: e.clientX, y: e.clientY };
+      if (e.button !== 0 || e.isPrimary === false) return;
+      drag?.cancel();
+      suppress = false;
+      const d = {
+        x: e.clientX,
+        y: e.clientY,
+        id: e.pointerId,
+        owner: b,
+        cancel: () => clear(d),
+        escape: (ev) => {
+          if (ev.key === 'Escape') {
+            ev.preventDefault();
+            clear(d);
+          }
+        },
+        watching: e.pointerType === 'mouse',
+      };
+      drag = d;
+      document.addEventListener('keydown', d.escape, true);
+      if (d.watching) watch(d);
+      try {
         b.setPointerCapture(e.pointerId);
+      } catch {
+        b.onlostpointercapture(e);
       }
     };
     b.onpointermove = (e) => {
-      if (
-        drag &&
-        b.hasPointerCapture(e.pointerId) &&
-        Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6
-      ) {
+      if (drag?.owner !== b || drag.id !== e.pointerId || suppress) return;
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
         suppress = true;
+        note(i.external ? 'boxDragLocal' : 'boxDragOut');
         b.classList.add('dragging');
       }
     };
     b.onpointercancel = () => {
-      drag = null;
-      b.classList.remove('dragging');
+      if (drag?.owner === b) clear(drag);
     };
+    b.onlostpointercapture = (e) => {
+      if (drag?.owner !== b || drag.id !== e.pointerId) return;
+      drag.lost = true;
+      if (!drag.watching && !drag.released) clear(drag);
+    };
+    b.ondragstart = (e) => e.preventDefault();
     b.onpointerup = async (e) => {
-      const moved = drag && suppress;
-      drag = null;
-      b.classList.remove('dragging');
+      if (drag?.owner !== b || drag.id !== e.pointerId) return;
+      const d = drag;
+      const moved = suppress || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6;
+      clear(d);
       if (!moved) return;
+      suppress = true;
       const before = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-id]')
         ?.dataset.id;
-      if (before === i.id) return;
       try {
-        const dest = await action('target');
-        if (dest) transfer(i, dest, dest === key ? before : null);
+        commit(await action('target'), before);
       } catch {
         note('boxError');
       }

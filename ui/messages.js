@@ -8,8 +8,11 @@ const messages = {
  boxRename:['重命名','Rename'],boxDefaultName:['新格子','Box'],boxLocal:['本地项目','Local item'],
  boxNothing:['还没有格子。点击“新建格子”，然后从桌面拖入快捷方式。','No boxes yet. Choose New box, then drag shortcuts from the desktop.'],
  boxTotal:['{n} 个格子 · {m} 项','Boxes {n} · Items {m}'],
+ boxDragOut:['拖到桌面空白处还原图标，或拖到另一个格子','Drop on the desktop to restore the icon, or on another box'],
+ boxDragLocal:['拖到桌面移除引用。原文件保留在原目录。','Drop on the desktop to remove this reference. The file stays in its folder.'],
+ boxDragCancel:['已取消。请拖到桌面空白处或其他格子。','Canceled. Drop on the desktop or another box.'],
  boxDropHint:['松开即可加入格子','Release to add to this box'],boxAdded:['已添加 {n} 项','Added {n} items'],
- boxPanel:['格子管理','Manage boxes'],boxOpen:['显示格子','Show box'],boxPanelTip:['双击格子内的快捷方式打开。按住 Shift 拖动标题可自由摆放。','Double-click a shortcut to open. Hold Shift while dragging the title to move freely.'],
+ boxPanel:['格子管理','Manage boxes'],boxOpen:['显示格子','Show box'],boxPanelTip:['直接拖入快捷方式。拖回桌面空白处可移出格子。','Drag shortcuts into a box or back to the desktop.'],
  boxResetHint:['清除自定义格子和排序？不会修改原件。','Clear custom boxes and their order? Original files stay in place.'],
 
  boxSystemOptions:['后台与右键菜单','Background & context menu'],

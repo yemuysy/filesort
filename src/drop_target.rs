@@ -152,20 +152,154 @@ impl IDropTarget_Impl for Target_Impl {
         Ok(())
     }
 }
-// The native top-level frame also needs a target. WebView2's child handles
-// may receive drag data through the webview's normal drop handler instead.
-pub fn install(handle: usize, window: WebviewWindow) {
+// WebView2 hosts a separate renderer HWND. During an incoming gesture
+// only, put an unpainted child of our frame above it for OLE hit testing.
+// Keep the child hidden at all other times so the browser owns input.
+use std::{cell::RefCell, ptr::null_mut};
+use windows_sys::Win32::{
+    Foundation::{HWND as Raw, POINT as Pt, RECT as Rect},
+    UI::{
+        Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON},
+        WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, GetClientRect, GetCursorPos, GetSystemMetrics,
+            GetWindowRect, IsWindowVisible, KillTimer, SetTimer, SetWindowPos, ShowWindow,
+            HWND_TOP, SM_SWAPBUTTON, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, WS_CHILD,
+            WS_EX_NOACTIVATE,
+        },
+    },
+};
+const SS_OWNERDRAW: u32 = 13;
+const SS_NOTIFY: u32 = 0x100;
+#[derive(Default)]
+struct Surfaces {
+    timer: usize,
+    frames: Vec<(Raw, Raw)>,
+    pressed: bool,
+    grace: u8,
+}
+thread_local! {static SURFACES:RefCell<Surfaces>=RefCell::default();}
+unsafe extern "system" fn tick(_: Raw, _: u32, timer: usize, _: u32) {
+    let primary = if GetSystemMetrics(SM_SWAPBUTTON) == 0 {
+        VK_LBUTTON
+    } else {
+        VK_RBUTTON
+    };
+    let down = GetAsyncKeyState(primary as i32) < 0;
+    let change = SURFACES.with(|s| {
+        let mut s = s.borrow_mut();
+        if timer != s.timer || s.frames.is_empty() {
+            return None;
+        }
+        if down {
+            if s.pressed {
+                return None;
+            }
+            s.pressed = true;
+            s.grace = 2;
+        } else {
+            if !s.pressed && s.grace == 0 {
+                return None;
+            }
+            s.pressed = false;
+            // OLE delivers Drop just after button-up.
+            s.grace = s.grace.saturating_sub(1);
+            if s.grace > 0 {
+                return None;
+            }
+        }
+        Some(s.frames.clone())
+    });
+    let Some(frames) = change else { return };
+    let mut p = Pt::default();
+    let held = down && GetCursorPos(&mut p) != 0;
+    for (root, hit) in frames {
+        let mut r = Rect::default();
+        let outside = held
+            && IsWindowVisible(root) != 0
+            && GetWindowRect(root, &mut r) != 0
+            && !(r.left <= p.x && p.x < r.right && r.top <= p.y && p.y < r.bottom);
+        if outside && GetClientRect(root, &mut r) != 0 {
+            SetWindowPos(
+                hit,
+                HWND_TOP,
+                0,
+                0,
+                r.right,
+                r.bottom,
+                SWP_SHOWWINDOW | SWP_NOACTIVATE,
+            );
+        } else {
+            ShowWindow(hit, SW_HIDE);
+        }
+    }
+}
+pub fn install(handle: usize, window: WebviewWindow) -> bool {
+    let root = handle as Raw;
     let target: IDropTarget = Target {
         window,
         effect: Cell::new(DROPEFFECT_NONE),
     }
     .into();
     unsafe {
-        let _ = RegisterDragDrop(HWND(handle as _), &target);
+        let hit = CreateWindowExW(
+            WS_EX_NOACTIVATE,
+            windows_sys::w!("STATIC"),
+            std::ptr::null(),
+            WS_CHILD | SS_OWNERDRAW | SS_NOTIFY,
+            0,
+            0,
+            0,
+            0,
+            root,
+            null_mut(),
+            null_mut(),
+            std::ptr::null(),
+        );
+        if hit.is_null() {
+            return false;
+        }
+        if RegisterDragDrop(HWND(hit), &target).is_err() {
+            DestroyWindow(hit);
+            return false;
+        }
+        let scheduled = SURFACES.with(|s| {
+            let mut s = s.borrow_mut();
+            if s.timer == 0 {
+                s.timer = SetTimer(null_mut(), 0, 32, Some(tick));
+            }
+            if s.timer == 0 {
+                return false;
+            }
+            s.frames.push((root, hit));
+            true
+        });
+        if !scheduled {
+            let _ = RevokeDragDrop(HWND(hit));
+            DestroyWindow(hit);
+            return false;
+        }
+        let _ = RegisterDragDrop(HWND(root), &target);
+        true
     }
 }
 pub fn remove(handle: usize) {
     unsafe {
+        let child = SURFACES.with(|s| {
+            let mut s = s.borrow_mut();
+            let i = s
+                .frames
+                .iter()
+                .position(|(root, _)| *root as usize == handle)?;
+            let child = s.frames.swap_remove(i).1;
+            if s.frames.is_empty() {
+                KillTimer(null_mut(), s.timer);
+                *s = Surfaces::default();
+            }
+            Some(child)
+        });
+        if let Some(hit) = child {
+            let _ = RevokeDragDrop(HWND(hit));
+        }
         let _ = RevokeDragDrop(HWND(handle as _));
     }
 }

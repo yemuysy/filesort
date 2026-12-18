@@ -35,6 +35,50 @@ fn geometry(win: &WebviewWindow) -> Result<Rect> {
         h: s.height,
     })
 }
+// Resolve the actual window at release. Geometry alone can hit a box
+// behind another app. Only Explorer's desktop counts as a return target.
+pub(crate) fn target_at(app: &tauri::AppHandle, point: POINT) -> Value {
+    unsafe {
+        let hit = WindowFromPoint(point);
+        if hit.is_null() {
+            return Value::Null;
+        }
+        let root = GetAncestor(hit, GA_ROOT);
+        if root.is_null() {
+            return Value::Null;
+        }
+        for w in app.webview_windows().into_values() {
+            if let Some(key) = w.label().strip_prefix("box-") {
+                if w.hwnd().ok().is_some_and(|h| h.0 == root) {
+                    return json!(key);
+                }
+            }
+        }
+        let shell = GetShellWindow();
+        let mut shell_pid = 0;
+        let mut target_pid = 0;
+        GetWindowThreadProcessId(shell, &mut shell_pid);
+        GetWindowThreadProcessId(root, &mut target_pid);
+        if shell_pid == 0 || target_pid != shell_pid {
+            return Value::Null;
+        }
+        let class = |h| {
+            let mut buf = [0u16; 128];
+            let n = GetClassNameW(h, buf.as_mut_ptr(), 128);
+            String::from_utf16_lossy(&buf[..n as usize])
+        };
+        if matches!(class(root).as_str(), "Progman" | "WorkerW")
+            && matches!(
+                class(hit).as_str(),
+                "SysListView32" | "SHELLDLL_DefView" | "WorkerW" | "Progman"
+            )
+        {
+            return json!("desktop");
+        }
+    }
+    Value::Null
+}
+
 fn valid(key: &str) -> bool {
     key.strip_prefix("custom")
         .is_some_and(|v| !v.is_empty() && v.len() <= 18 && v.bytes().all(|b| b.is_ascii_digit()))
@@ -160,18 +204,7 @@ pub async fn box_action(
                 if unsafe { GetCursorPos(&mut point) } == 0 {
                     return Err(ERR);
                 }
-                for other in all() {
-                    if !other.is_visible().unwrap_or(false) || other.is_minimized().unwrap_or(true)
-                    {
-                        continue;
-                    }
-                    let r = geometry(&other)?;
-                    if (0..r.w as i64).contains(&(point.x as i64 - r.x as i64))
-                        && (0..r.h as i64).contains(&(point.y as i64 - r.y as i64))
-                    {
-                        return Ok(json!(other.label().trim_start_matches("box-")));
-                    }
-                }
+                return Ok(target_at(app, point));
             }
             "main" => {
                 main.show().map_err(|_| ERR)?;
@@ -450,9 +483,9 @@ fn attach(w: &WebviewWindow) -> Result<()> {
     let window = w.clone();
     w.run_on_main_thread(move || unsafe {
         let h = handle as HWND;
-        let ok = SetWindowSubclass(h, Some(align_box), 1, 0) != 0;
+        let ok = SetWindowSubclass(h, Some(align_box), 1, 0) != 0
+            && crate::drop_target::install(handle, window);
         if ok {
-            crate::drop_target::install(handle, window);
             BOXES.with(|l| l.borrow_mut().push(h))
         }
         let _ = tx.send(ok);

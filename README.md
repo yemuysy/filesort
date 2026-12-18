@@ -22,7 +22,7 @@ App interface shown with sample data.
 
 ![The Desktop view with only manually added items in a custom box](docs/screenshots/en/desktop.png)
 
-Open **Desktop** in the sidebar and choose **New box**. Drag one or more shortcuts, files or local programs from the desktop or File Explorer into the box. The **+** button also supports multiple files. Only items you add appear here. Double-click or press Enter to open trusted items. Right-click to remove an item from a box. Inspect unverified shortcuts in the main window first.
+Open **Desktop** in the sidebar and choose **New box**. Drag one or more shortcuts, files or local programs from the desktop or File Explorer into the box. The **+** button also supports multiple files. Only items you add appear here. Double-click or press Enter to open trusted items. Drag an item onto a blank area of the Windows desktop to remove it from the box and restore its original icon. For a program added from another folder this just removes the reference. Drag onto a different box to transfer it, or press Esc to cancel. The right-click menu also offers removal. Inspect unverified shortcuts in the main window first.
 
 ![Four boxes on a sample wallpaper with the transparency control](docs/screenshots/en/boxes.png)
 

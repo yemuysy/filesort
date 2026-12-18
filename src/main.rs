@@ -2,6 +2,8 @@
 #[cfg(windows)]
 mod boxes;
 #[cfg(windows)]
+mod drag_out;
+#[cfg(windows)]
 mod drop_target;
 #[cfg(windows)]
 mod integration;
@@ -257,6 +259,8 @@ fn main() {
             versions::release_task,
             #[cfg(windows)]
             boxes::box_action,
+            #[cfg(windows)]
+            drag_out::box_drag_watch,
             #[cfg(windows)]
             integration::box_mode,
             #[cfg(windows)]
