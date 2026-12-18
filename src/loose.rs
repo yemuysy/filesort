@@ -198,9 +198,8 @@ unsafe fn icon(item: &Entry) -> Result<(String, Image)> {
         Image(fi.hIcon as isize),
     ))
 }
-unsafe fn identify(p: &Id) -> Result<String> {
-    let mut buf = vec![0u16; 32768];
-    if SHGetPathFromIDListEx(p.0, &mut buf, GPFIDL_FLAGS(0)).as_bool() {
+unsafe fn identify(p: &Id, buf: &mut [u16]) -> Result<String> {
+    if SHGetPathFromIDListEx(p.0, buf, GPFIDL_FLAGS(0)).as_bool() {
         let n = buf.iter().position(|v| *v == 0).ok_or(ERR)?;
         Ok(positions::hash(Path::new(&String::from_utf16_lossy(
             &buf[..n],
@@ -244,12 +243,15 @@ unsafe fn read(list: isize, keys: &Keys) -> Result<View> {
     );
     let mut matched = false;
     let mut entries = vec![];
+    // One scratch buffer per Shell scan. On failure identify() only uses
+    // the parsing name, never the previous entry's buffer contents.
+    let mut path = vec![0u16; 32768];
     for i in 0..n {
         let pidl = Id(view.Item(i).map_err(|_| ERR)?);
         if pidl.0.is_null() {
             return Err(ERR);
         }
-        let key = identify(&pidl)?;
+        let key = identify(&pidl, &mut path)?;
         let id = ids.get(&key).cloned().or_else(|| {
             use filesort::desktop::recycle;
             recycle::matches(pidl.0).then(recycle::id)
@@ -329,8 +331,13 @@ impl Layer {
             self.release();
             return Ok(());
         }
-        let monitors = screens(app);
-        let mut taken = boxes(app);
+        // No loose icons means no placement queries. Keep validating the
+        // Explorer lease and catalog even when every icon is in a box.
+        let (monitors, mut taken) = if entries.is_empty() {
+            (Vec::new(), Vec::new())
+        } else {
+            (screens(app), boxes(app))
+        };
         let mut next = BTreeMap::new();
         let (w, h) = size;
         // Keep a safety limit on native surfaces. If a screen is full, retain Explorer.

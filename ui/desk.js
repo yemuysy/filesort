@@ -582,15 +582,13 @@ const desktopPane = (() => {
   async function refresh() {
     await run('waiting', async () => {
       flash = '';
+      // A transient Shell error must not replace a valid inventory with
+      // an empty one. run() reports the error and redraws the previous view.
       try {
         const result = await invoke('desktop_list');
         items = result.items;
         revision++;
         skipped = result.skipped;
-      } catch (e) {
-        items = [];
-        skipped = 0;
-        throw e;
       } finally {
         loaded = true;
       }
@@ -630,12 +628,13 @@ const desktopPane = (() => {
     });
   }
   function snapshot() {
+    const live = new Set(items.map((i) => i.id));
     return groups
       .filter((g) => g.key.startsWith('custom'))
       .map((g) => ({
         key: g.key,
         name: g.name,
-        ids: g.ids.filter((id) => items.some((i) => i.id === id)),
+        ids: g.ids.filter((id) => live.has(id)),
       }));
   }
   function transfer(ids, key, before) {

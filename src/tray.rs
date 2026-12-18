@@ -45,6 +45,7 @@ fn activate(app: &AppHandle, id: &str) {
             let _ = w.set_focus();
         }
         let script = match id {
+            "open" => "window.refreshFileSortDesktop?.()",
             "new" => "window.createFileSortBox?.()",
             "restore" => "window.restoreFileSortBoxes?.()",
             "prefs" => "window.fileSortPreferences?.()",

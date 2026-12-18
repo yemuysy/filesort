@@ -28,20 +28,28 @@ window.boxHub = (() => {
   function record() {
     localStorage.setItem(last, JSON.stringify([...opened]));
   }
-  function publish(key) {
+  function viewState() {
     const groups = desk.snapshot();
+    const items = new Map(desk.inventory().map((i) => [i.id, i]));
+    const binOwner = groups.find((g) =>
+      g.ids.some((id) => items.get(id)?.kind === 'recycleBin'),
+    )?.key;
+    const choices = groups.map(({ name, key }) => ({ name, key }));
+    return { groups, items, binOwner, choices };
+  }
+  function publish(key, state = viewState()) {
+    const { groups, items, binOwner, choices } = state;
     const group = groups.find((g) => g.key === key);
     if (!group) return;
-    const items = new Map(desk.inventory().map((i) => [i.id, i]));
     hub.postMessage({
       type: 'state',
       key,
       lang,
       group,
       revision: desk.revision,
-      binOwner: groups.find((g) => g.ids.some((id) => items.get(id)?.kind === 'recycleBin'))?.key,
+      binOwner,
       rows: group.ids.map((id) => items.get(id)).filter(Boolean),
-      choices: groups.map(({ name, key }) => ({ name, key })),
+      choices,
     });
   }
   let lastIcons = '',
@@ -56,10 +64,9 @@ window.boxHub = (() => {
       if (option) option.checked = false;
     }
   };
-  function collect(force = false) {
+  function collect(force = false, groups) {
     if (restoring && !force) return;
-    const ids = desk
-      .snapshot()
+    const ids = (groups ?? desk.snapshot())
       .filter((g) => opened.has(g.key))
       .flatMap((g) => g.ids)
       .sort();
@@ -104,11 +111,12 @@ window.boxHub = (() => {
   }
   function sync() {
     if (!enabled || !opened.size) return;
-    collect();
-    const keys = new Set(desk.snapshot().map((g) => g.key));
+    const state = viewState();
+    collect(false, state.groups);
+    const keys = new Set(state.groups.map((g) => g.key));
     for (const k of opened)
       if (!keys.has(k)) stop(k);
-      else publish(k);
+      else publish(k, state);
   }
   const toggle = (key) => (opened.has(key) ? stop(key) : show(key));
   async function settings() {
@@ -267,7 +275,7 @@ window.boxHub = (() => {
       }
       if (m.action === 'main') {
         if (view !== 'desktop') await navigate('desktop');
-
+        else await desk.refresh();
         return;
       }
       if (m.action === 'quit') {
@@ -369,6 +377,11 @@ window.boxHub = (() => {
       $('boxMenu').hidden = $('boxPrefs').hidden = !enabled;
       if (!enabled) return;
       if (view === 'desktop') desk.render();
+      // Only on an explicit reopen, never on focus changes or an idle timer.
+      window.refreshFileSortDesktop = () => {
+        if (view === 'desktop' && !busy && !document.querySelector('dialog[open]'))
+          return desk.refresh();
+      };
       window.createFileSortBox = () => start('new').catch(exposeFailure);
       window.restoreFileSortBoxes = () => start('reopen').catch(exposeFailure);
       window.fileSortPreferences = () => {

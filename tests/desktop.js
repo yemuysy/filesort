@@ -367,6 +367,22 @@ window.addEventListener('load', async () => {
         check(desktopPane.transfer(links, key), 'batch');
         await new Promise((r) => setTimeout(r, 20));
         check(tiles().length === 4 && collected.length === 4, 'collected');
+        const first = deskSample[0];
+        const original = { ...first };
+        // The IPC payload is copied across the real WebView boundary.
+        deskSample[0] = { ...first, state: 'unchecked', stamp: 'unregistered' };
+        await message({ action: 'main' });
+        const subtitle = () => query('[data-id="' + first.id + '"] small').textContent;
+        check(subtitle() === (zh ? '目标未核实' : 'Target unverified'), 'recheck when showing');
+        readError = true;
+        await message({ action: 'main' });
+        check(!get('notice').hidden && collected.length === 4 && tiles().length === 4,
+          'keep boxes on transient errors');
+        readError = false;
+        deskSample[0] = original;
+        await window.refreshFileSortDesktop();
+        check(get('notice').hidden && subtitle() !== (zh ? '目标未核实' : 'Target unverified'),
+          'restore a verified link on reopen');
         await boxHub.toggle(key);
         await new Promise((r) => setTimeout(r, 20));
         check(collected.length === 0 && tiles().length === 4, 'closed keeps contents');

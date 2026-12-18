@@ -18,15 +18,20 @@
     binOwner,
     revision,
     timer,
+    targetWarning,
     storageTimer,
     loaded = false,
     drag = null,
     suppress = false;
-  function note(k, n = 0) {
+  function note(k, n = 0, target) {
+    targetWarning = target;
     $('toast').textContent = t(k).replace('{n}', n);
     $('toast').hidden = false;
     clearTimeout(timer);
-    timer = setTimeout(() => ($('toast').hidden = true), 4500);
+    timer = setTimeout(() => {
+      targetWarning = undefined;
+      $('toast').hidden = true;
+    }, 4500);
   }
   function label(n, s) {
     n.title = s;
@@ -165,7 +170,7 @@
   }
   async function open(i, reveal = false) {
     if (!reveal && i.state !== 'available') {
-      note(i.state === 'broken' ? 'broken' : 'boxNoLaunch');
+      note(i.state === 'broken' ? 'broken' : 'boxNoLaunch', 0, i);
       return;
     }
     try {
@@ -376,12 +381,34 @@
     };
     return b;
   }
+  function sameRow(a, b) {
+    return a.id === b.id && a.stamp === b.stamp && a.state === b.state &&
+      a.name === b.name && a.kind === b.kind && a.public === b.public &&
+      a.external === b.external;
+  }
   function render(data) {
+    const refreshed = revision !== data.revision;
+    const keepNodes = loaded && lang === data.lang && rows.length === data.rows.length &&
+      rows.every((r, i) => sameRow(r, data.rows[i]) && !(refreshed && r.kind === 'recycleBin'));
+    if (targetWarning && !data.rows.some((row) => sameRow(targetWarning, row))) {
+      clearTimeout(timer);
+      targetWarning = undefined;
+      $('toast').hidden = true;
+    }
     loaded = true;
     lang = data.lang;
-    rows = data.rows;
     choices = data.choices;
     binOwner = data.binOwner;
+    if (keepNodes) {
+      // A sibling changed. Do not interrupt pointer capture, keyboard focus or
+      // a pending icon batch. Still refresh menu destinations and the title.
+      if ($('name').textContent !== data.group.name)
+        document.title = $('name').textContent = data.group.name;
+      revision = data.revision;
+      if (refreshed && !pendingIcons.size) icons();
+      return;
+    }
+    rows = data.rows;
     // The shell can change the full/empty icon without changing the item's ID or stamp.
     releaseIcons(revision !== data.revision);
     revision = data.revision;
@@ -436,6 +463,7 @@
     document.body.classList.toggle('receiving', on);
     if (on) {
       clearTimeout(timer);
+      targetWarning = undefined;
       $('toast').textContent = t('boxDropHint');
       $('toast').hidden = false;
     } else $('toast').hidden = true;

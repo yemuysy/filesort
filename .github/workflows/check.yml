@@ -34,6 +34,7 @@ jobs:
       - run: node --check ui/memory.js
       - run: node tests/messages.cjs
       - run: node tests/idle.cjs
+      - run: node tests/box-sync.cjs
       - run: cargo fmt --check
       - run: cargo test --locked --no-default-features
       - run: cargo build --locked --release

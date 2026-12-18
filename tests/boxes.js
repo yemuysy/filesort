@@ -178,7 +178,11 @@ window.addEventListener('load', async () => {
     let replies = [];
     iconBatch = (ids) => new Promise(resolve => replies.push(() => resolve(ids.map(id => [id, sampleIcon]))));
     show([row]);
+    const same = get('grid').querySelector('button');
+    same.focus();
     show([{ ...row }]);
+    if (document.activeElement !== same || get('grid').firstElementChild !== same)
+      throw Error('unchanged box must retain focused node');
     if (replies.length !== 1) throw Error('duplicate icon request');
     show([]);
     show([row]);

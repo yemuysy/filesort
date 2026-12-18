@@ -215,6 +215,7 @@ impl Instance {
                     let _ = main.show();
                     let _ = main.unminimize();
                     let _ = main.set_focus();
+                    let _ = main.eval("window.refreshFileSortDesktop?.()");
                 }
                 if i == 1 {
                     let _=main.eval("window.createFileSortBox ? window.createFileSortBox() : window.pendingFileSortBox=true");
