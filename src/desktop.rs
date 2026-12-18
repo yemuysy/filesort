@@ -1,0 +1,368 @@
+// Desktop inventory is separate from archive plans. It never moves or follows entries.
+use crate::{hidden, link, Result};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+#[derive(Serialize, Debug)]
+pub struct Entry {
+    pub id: String,
+    pub name: String,
+    pub public: bool,
+    pub kind: &'static str,
+    pub state: &'static str,
+    pub stamp: String,
+    #[serde(skip)]
+    path: PathBuf,
+}
+#[derive(Serialize, Default)]
+pub struct Catalog {
+    pub items: Vec<Entry>,
+    pub skipped: usize,
+}
+fn digest(s: &str) -> String {
+    Sha256::digest(s.as_bytes())
+        .iter()
+        .map(|v| format!("{v:02x}"))
+        .collect()
+}
+fn kind(p: &Path, dir: bool) -> &'static str {
+    if dir {
+        return if cfg!(target_os = "macos") && p.extension().is_some_and(|v| v == "app") {
+            "apps"
+        } else {
+            "folders"
+        };
+    }
+    match p
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "lnk" | "appref-ms" | "desktop" | "exe" | "appimage" => "apps",
+        "url" | "webloc" => "webLinks",
+        _ => match crate::category(p) {
+            Some("Documents") => "documents",
+            Some("Images" | "Screenshots" | "Audio" | "Videos") => "media",
+            _ => "otherFiles",
+        },
+    }
+}
+fn entry(path: PathBuf, public: bool) -> Result<Option<Entry>> {
+    let name = path
+        .file_name()
+        .and_then(|v| v.to_str())
+        .ok_or("deskUnavailable")?
+        .to_owned();
+    if name.starts_with('.')
+        || name.eq_ignore_ascii_case("desktop.ini")
+        || name.eq_ignore_ascii_case("thumbs.db")
+    {
+        return Ok(None);
+    }
+    let meta = path.symlink_metadata().map_err(|_| "deskUnavailable")?;
+    if hidden(&meta) {
+        return Ok(None);
+    }
+    if link(&meta) || !(meta.is_file() || meta.is_dir()) {
+        return Err("deskUnavailable");
+    }
+    let id = digest(&format!("{public}:{name}"));
+    let kind = kind(&path, meta.is_dir());
+    let mut state = "available";
+    if meta.is_file()
+        && path
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("lnk"))
+    {
+        #[cfg(windows)]
+        {
+            state = win::shortcut(&path)
+        }
+        #[cfg(not(windows))]
+        {
+            state = "unchecked"
+        }
+    }
+    let stamp = digest(&format!("{}:{:?}:{kind}", meta.len(), meta.modified().ok()));
+    Ok(Some(Entry {
+        id,
+        name,
+        public,
+        kind,
+        state,
+        stamp,
+        path,
+    }))
+}
+fn read_roots(roots: &[(bool, PathBuf)]) -> Result<Catalog> {
+    let mut out = Catalog::default();
+    let mut read = false;
+    for (public, root) in roots {
+        let Ok(list) = fs::read_dir(root) else {
+            out.skipped += 1;
+            continue;
+        };
+        read = true;
+        for file in list {
+            if out.items.len() >= 5000 {
+                return Err("deskLimit");
+            }
+            match file
+                .map_err(|_| "deskUnavailable")
+                .and_then(|f| entry(f.path(), *public))
+            {
+                Ok(Some(item)) => out.items.push(item),
+                Ok(None) => (),
+                Err(_) => out.skipped += 1,
+            }
+        }
+    }
+    if !read {
+        return Err("deskUnavailable");
+    }
+    out.items.sort_by_cached_key(|i| i.name.to_lowercase());
+    Ok(out)
+}
+pub fn inventory() -> Result<Catalog> {
+    let mut roots = Vec::new();
+    if let Some(p) = dirs::desktop_dir() {
+        roots.push((false, p))
+    }
+    #[cfg(windows)]
+    let _com = win::Apartment::new();
+    #[cfg(windows)]
+    if let Some(p) = win::public_desktop() {
+        if !roots.iter().any(|(_, root)| root == &p) {
+            roots.push((true, p))
+        }
+    }
+    read_roots(&roots)
+}
+impl Catalog {
+    fn resolve(&self, id: &str, stamp: &str, reveal: bool) -> Result<&Path> {
+        let item = self
+            .items
+            .iter()
+            .find(|item| item.id == id && item.stamp == stamp)
+            .ok_or("deskChanged")?;
+        if !reveal && item.state == "broken" {
+            return Err("broken");
+        }
+        Ok(&item.path)
+    }
+}
+pub fn open(id: &str, stamp: &str, reveal: bool) -> Result<()> {
+    let catalog = inventory()?;
+    let file = catalog.resolve(id, stamp, reveal)?;
+    let path = if reveal {
+        file.parent().ok_or("deskChanged")?
+    } else {
+        file
+    };
+    #[cfg(windows)]
+    {
+        win::open(path)
+    }
+    #[cfg(not(windows))]
+    {
+        let tool = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        std::process::Command::new(tool)
+            .arg(path)
+            .spawn()
+            .map_err(|_| "deskOpenError")?;
+        Ok(())
+    }
+}
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use windows::{
+        core::{Interface, HSTRING, PCWSTR},
+        Win32::{
+            Storage::FileSystem::GetDriveTypeW,
+            System::Com::*,
+            UI::{Shell::*, WindowsAndMessaging::SW_SHOWNORMAL},
+        },
+    };
+    pub(super) struct Apartment;
+    impl Apartment {
+        pub fn new() -> Option<Self> {
+            unsafe {
+                CoInitializeEx(None, COINIT_APARTMENTTHREADED)
+                    .ok()
+                    .ok()
+                    .map(|_| Self)
+            }
+        }
+    }
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            unsafe { CoUninitialize() }
+        }
+    }
+    pub fn public_desktop() -> Option<PathBuf> {
+        unsafe {
+            let ptr =
+                SHGetKnownFolderPath(&FOLDERID_PublicDesktop, KF_FLAG_DONT_VERIFY, None).ok()?;
+            let p = ptr.to_string().ok().map(PathBuf::from);
+            CoTaskMemFree(Some(ptr.0.cast()));
+            p
+        }
+    }
+    // Never call Resolve: no network searches, repair prompts or writes to the link.
+    pub fn shortcut(path: &Path) -> &'static str {
+        unsafe {
+            let Ok(shell): windows::core::Result<IShellLinkW> =
+                CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)
+            else {
+                return "unchecked";
+            };
+            let Ok(file) = shell.cast::<IPersistFile>() else {
+                return "unchecked";
+            };
+            if file
+                .Load(&HSTRING::from(path.as_os_str()), STGM_READ)
+                .is_err()
+            {
+                return "unchecked";
+            }
+            let mut buf = [0u16; 32768];
+            if shell
+                .GetPath(&mut buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
+                .is_err()
+            {
+                return "unchecked";
+            }
+            let n = buf.iter().position(|v| *v == 0).unwrap_or(0);
+            let Ok(s) = String::from_utf16(&buf[..n]) else {
+                return "unchecked";
+            };
+            if s.len() < 3
+                || !s.as_bytes()[0].is_ascii_alphabetic()
+                || &s.as_bytes()[1..3] != b":\\"
+                || s.contains('%')
+            {
+                return "unchecked";
+            }
+            if GetDriveTypeW(&HSTRING::from(&s[..3])) != 3 {
+                return "unchecked";
+            }
+            match Path::new(&s).try_exists() {
+                Ok(false) => "broken",
+                Ok(true) => "available",
+                Err(_) => "unchecked",
+            }
+        }
+    }
+    pub fn open(path: &Path) -> Result<()> {
+        let _com = Apartment::new();
+        let result = unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR::null(),
+                &HSTRING::from(path.as_os_str()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if result.0 as usize <= 32 {
+            Err("deskOpenError")
+        } else {
+            Ok(())
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn inventory_separates_roots_and_never_moves_items() {
+        let temp = tempfile::tempdir().unwrap();
+        let a = temp.path().join("me");
+        let b = temp.path().join("public");
+        for d in [&a, &b] {
+            fs::create_dir(d).unwrap();
+            fs::write(d.join("项目 A.lnk"), "fixture").unwrap();
+        }
+        fs::write(a.join("desktop.ini"), "skip").unwrap();
+        fs::write(a.join("site.url"), "fixture").unwrap();
+        fs::write(a.join("notes.pdf"), "fixture").unwrap();
+        fs::create_dir(b.join("照片")).unwrap();
+        let roots = vec![(false, a.clone()), (true, b.clone())];
+        let cat = read_roots(&roots).unwrap();
+        assert_eq!(cat.items.len(), 5);
+        let links: Vec<_> = cat.items.iter().filter(|i| i.kind == "apps").collect();
+        assert_eq!(links.len(), 2);
+        assert_ne!(links[0].id, links[1].id);
+        let first = links[0];
+        assert_eq!(cat.resolve("../folder", "fake", true), Err("deskChanged"));
+        assert_eq!(cat.resolve(&first.id, "old", false), Err("deskChanged"));
+        assert_eq!(fs::read_to_string(&first.path).unwrap(), "fixture");
+        fs::write(&first.path, "replacement").unwrap();
+        assert_eq!(
+            read_roots(&roots)
+                .unwrap()
+                .resolve(&first.id, &first.stamp, false),
+            Err("deskChanged")
+        );
+        assert!(cat.items.iter().any(|i| i.kind == "webLinks"));
+        assert!(cat.items.iter().any(|i| i.kind == "documents"));
+        assert!(cat.items.iter().any(|i| i.kind == "folders"));
+        assert!(!serde_json::to_string(&cat).unwrap().contains("path"));
+    }
+    #[test]
+    fn missing_and_empty_desktop() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut roots = vec![(false, temp.path().join("absent"))];
+        assert!(read_roots(&roots).is_err());
+        roots.push((true, temp.path().to_owned()));
+        let cat = read_roots(&roots).unwrap();
+        assert_eq!(cat.skipped, 1);
+        assert!(cat.items.is_empty());
+    }
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn local_shortcut_state_and_reveal() {
+    use windows::{
+        core::{Interface, HSTRING},
+        Win32::{
+            System::Com::*,
+            UI::Shell::{IShellLinkW, ShellLink},
+        },
+    };
+    let _com = win::Apartment::new();
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("测试.lnk");
+    let target = root.path().join("target.txt");
+    fs::write(&target, "test").unwrap();
+    unsafe {
+        let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+        shell.SetPath(&HSTRING::from(target.as_os_str())).unwrap();
+        let file: IPersistFile = shell.cast().unwrap();
+        file.Save(&HSTRING::from(path.as_os_str()), true).unwrap();
+    }
+    assert_eq!(win::shortcut(&path), "available");
+    fs::remove_file(target).unwrap();
+    let item = entry(path.clone(), false).unwrap().unwrap();
+    assert_eq!(item.state, "broken");
+    let cat = Catalog {
+        items: vec![item],
+        skipped: 0,
+    };
+    let item = &cat.items[0];
+    assert_eq!(cat.resolve(&item.id, &item.stamp, false), Err("broken"));
+    assert_eq!(cat.resolve(&item.id, &item.stamp, true), Ok(path.as_path()));
+}

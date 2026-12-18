@@ -127,12 +127,83 @@ async fn details(id: String) -> Result<Plan> {
         .await
         .map_err(|_| "failed")?
 }
+#[tauri::command]
+async fn desktop_list() -> Result<filesort::desktop::Catalog> {
+    tauri::async_runtime::spawn_blocking(filesort::desktop::inventory)
+        .await
+        .map_err(|_| "failed")?
+}
+#[tauri::command]
+async fn desktop_open(id: String, stamp: String, reveal: bool) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || filesort::desktop::open(&id, &stamp, reveal))
+        .await
+        .map_err(|_| "failed")?
+}
+#[tauri::command]
+async fn desktop_layout(data: Option<String>) -> Result<Option<String>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::{Read, Write};
+        let picker = rfd::FileDialog::new().add_filter("JSON", &["json"]);
+        const LIMIT: u64 = 2 * 1024 * 1024;
+        if let Some(data) = data {
+            if data.len() > LIMIT as usize {
+                return Err("deskInvalid");
+            }
+            let Some(path) = picker.set_file_name("FileSort-Desktop.json").save_file() else {
+                return Ok(None);
+            };
+            if !path
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("json"))
+            {
+                return Err("deskInvalid");
+            }
+            let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or("write")?)
+                .map_err(|_| "write")?;
+            tmp.write_all(data.as_bytes()).map_err(|_| "write")?;
+            tmp.persist_noclobber(&path).map_err(|e| {
+                if e.error.kind() == std::io::ErrorKind::AlreadyExists {
+                    "collision"
+                } else {
+                    "write"
+                }
+            })?;
+            Ok(Some(String::new()))
+        } else {
+            let Some(path) = picker.pick_file() else {
+                return Ok(None);
+            };
+            if !path
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("json"))
+                || !path.is_file()
+            {
+                return Err("deskInvalid");
+            }
+            let mut data = String::new();
+            std::fs::File::open(path)
+                .map_err(|_| "read")?
+                .take(LIMIT + 1)
+                .read_to_string(&mut data)
+                .map_err(|_| "deskInvalid")?;
+            if data.len() > LIMIT as usize {
+                return Err("deskInvalid");
+            }
+            Ok(Some(data))
+        }
+    })
+    .await
+    .map_err(|_| "failed")?
+}
 fn main() {
     tauri::Builder::default()
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
             versions::release_info,
             versions::release_task,
+            desktop_list,
+            desktop_layout,
+            desktop_open,
             pick,
             preview,
             progress,

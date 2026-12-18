@@ -34,10 +34,52 @@ const batch = {
   total: 6,
   left: 6,
 };
+const deskSample = [
+  ['Orbit.lnk', 'apps'],
+  ['Studio.lnk', 'apps'],
+  ['Mail.lnk', 'apps'],
+  ['Terminal.lnk', 'apps', true],
+  ['Orbit.lnk', 'apps', true],
+  ['Reader.lnk', 'apps'],
+  ['Canvas.lnk', 'apps'],
+  ['Calendar.lnk', 'apps', true],
+  ['Archive.lnk', 'apps', false, 'broken'],
+  ['Design', 'folders'],
+  ['资料', 'folders'],
+  ['Projects', 'folders'],
+  ['Project notes.pdf', 'documents'],
+  ['Schedule.xlsx', 'documents'],
+  ['Roadmap.txt', 'documents'],
+  ['Field trip.png', 'media'],
+  ['Demo.mp4', 'media'],
+  ['Guide.url', 'webLinks'],
+].map(([name, kind, shared = false, state = 'available'], i) => ({
+  id: ((i + 1) * 7).toString(16).padStart(4, '0').padEnd(64, 'a'),
+  name,
+  kind,
+  state,
+  public: shared,
+  stamp: 'xyz',
+}));
+let exported,
+  restoreText,
+  opened = [],
+  readError = false;
 window.__TAURI__ = {
   core: {
     invoke: async (cmd, args) => {
       switch (cmd) {
+        case 'desktop_list':
+          if (readError) throw 'deskUnavailable';
+          return { items: deskSample, skipped: 0 };
+        case 'desktop_open':
+          opened.push(args);
+          if (args.stamp !== 'xyz') throw 'deskChanged';
+          return;
+        case 'desktop_layout':
+          if (args.data === null) return restoreText;
+          exported = args.data;
+          return '';
         case 'pick':
           return args.input ? sample.source : sample.target;
         case 'preview':
@@ -80,6 +122,23 @@ window.addEventListener('load', async () => {
   };
   try {
     const loc = location.hash.slice(1, 3);
+    if (sessionStorage.getItem('verifyDesk')) {
+      await new Promise((r) => setTimeout(r, 60));
+      check(localStorage.getItem('locale') === loc && get('lang').value === loc, 'saved language');
+      check(
+        !get('deskPanel').hidden &&
+          document.querySelectorAll('[data-key^=custom] .deskTile').length === 4,
+        'saved view',
+      );
+      check(
+        get('deskScroll').scrollWidth <= get('deskScroll').clientWidth &&
+          document.documentElement.scrollWidth <= innerWidth,
+        'width',
+      );
+      check(!opened.length, 'no auto launch');
+      document.body.dataset.qa = 'pass';
+      return;
+    }
     if (!sessionStorage.getItem('saved')) {
       get('lang').value = loc;
       get('lang').dispatchEvent(new Event('change'));
@@ -105,12 +164,12 @@ window.addEventListener('load', async () => {
     );
     await click('action');
     check(get('rows').children.length === 9, 'preview');
-    get('schedule').value='watch'
-    nextPreview=0
-    await scheduledPreview()
-    check(moves===0&&!get('pauseAuto').hidden,'preview without moves')
-    await click('pauseAuto')
-    check(get('schedule').value==='off','pause')
+    get('schedule').value = 'watch';
+    nextPreview = 0;
+    await scheduledPreview();
+    check(moves === 0 && !get('pauseAuto').hidden, 'preview without moves');
+    await click('pauseAuto');
+    check(get('schedule').value === 'off', 'pause');
     await click('duplicates');
     check(get('rows').children.length === 2, 'duplicates');
     await click('organize');
@@ -140,6 +199,114 @@ window.addEventListener('load', async () => {
         await click('action');
         get('rows').querySelector('input').click();
       }
+    }
+    if (location.hash.includes('desk')) {
+      const query = (s) => document.querySelector(s);
+      const fire = (el, name) => el.dispatchEvent(new Event(name));
+      const act = (key) => query('#deskDialog [data-do="' + key + '"]').click();
+      const tiles = () => document.querySelectorAll('.deskTile');
+      const field = get('deskSearch'),
+        scope = get('deskScope');
+      const custom = () => query('[data-key^=custom]');
+      const zh = loc === 'zh';
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'D', ctrlKey: true, shiftKey: true }),
+      );
+      await new Promise((r) => setTimeout(r, 30));
+      check(!get('deskPanel').hidden && tiles().length === 18 && opened.length === 0, 'desk');
+      check(get('title').textContent === (zh ? '桌面' : 'Desktop'), 'desktop title');
+      field.value = 'Orbit';
+      fire(field, 'input');
+      check(tiles().length === 2, 'same name');
+      scope.value = 'public';
+      fire(scope, 'change');
+      check(tiles().length === 1, 'public');
+      field.value = '';
+      fire(field, 'input');
+      scope.value = 'broken';
+      fire(scope, 'change');
+      check(tiles().length === 1, 'broken');
+      query('.broken .deskLaunch').click();
+      check(query('#deskDialog [data-do=deskOpen]').disabled, 'disabled');
+      act('deskReveal');
+      check(opened.length === 1 && opened[0].reveal, 'reveal');
+      scope.value = 'all';
+      fire(scope, 'change');
+      query('.deskLaunch').click();
+      check(opened.length === 2 && !opened[1].reveal, 'open');
+      await click('newGroup');
+      get('deskName').value = 'Folders';
+      act('deskSave');
+      check(get('deskAlert').textContent.length > 0, 'name conflict');
+      get('deskName').value = zh ? '常用' : 'Favorites';
+      act('deskSave');
+      check(!!custom(), 'created');
+      query('.deskTile .more').click();
+      get('deskDestination').value = custom().dataset.key;
+      act('deskSave');
+      check(custom().querySelectorAll('.deskTile').length === 1, 'moved');
+      const transfer = new DataTransfer();
+      const drag = (node, type) =>
+        node.dispatchEvent(
+          new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }),
+        );
+      for (let i = 0; i < 3; i++) {
+        drag(query('[data-key=apps] .deskTile'), 'dragstart');
+        drag(custom(), 'dragover');
+        drag(custom(), 'drop');
+      }
+      check(custom().querySelectorAll('.deskTile').length === 4, 'drag');
+      query('.deskLaunch').dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true }),
+      );
+      check(tiles()[1].dataset.id === deskSample[0].id, 'keyboard reorder');
+      custom().querySelector('.fold').click();
+      check(tiles().length === 14, 'fold');
+      field.value = 'Orbit';
+      fire(field, 'input');
+      check(tiles().length === 2, 'folded search');
+      field.value = '';
+      fire(field, 'input');
+      custom().querySelector('.fold').click();
+      await click('layoutMenu');
+      act('deskExport');
+      await new Promise((r) => setTimeout(r, 30));
+      check(exported && !exported.includes('.lnk'), 'layout privacy');
+      const restore = async (text) => {
+        restoreText = text;
+        await click('layoutMenu');
+        act('deskRestore');
+        await new Promise((r) => setTimeout(r, 30));
+      };
+      await restore('{"version":1,"groups":[]}');
+      check(
+        !!custom() && get('notice').textContent.includes(zh ? '无效' : 'Invalid'),
+        'bad layout',
+      );
+      await click('layoutMenu');
+      act('deskReset');
+      act('cancel');
+      check(!!custom(), 'cancel reset');
+      await click('layoutMenu');
+      act('deskReset');
+      act('deskReset');
+      check(!custom(), 'reset');
+      await restore(exported);
+      act('cancel');
+      check(!custom(), 'cancel import');
+      await restore(exported);
+      act('deskRestore');
+      check(!!custom(), 'restore');
+      readError = true;
+      await click('refresh');
+      check(get('notice').textContent.includes(zh ? '无法读取' : 'Cannot read'), 'unavailable');
+      readError = false;
+      await click('refresh');
+      check(tiles().length === 18, 'refresh');
+      check(moves === 1 && undos === 1 && opened.length === 2, 'isolation');
+      sessionStorage.setItem('verifyDesk', 'yes');
+      location.reload();
+      return;
     }
     check(document.documentElement.scrollWidth <= innerWidth, 'width');
     document.body.dataset.qa = 'pass';

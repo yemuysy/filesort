@@ -1,0 +1,256 @@
+#deskPanel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.deskTools,
+#deskFoot,
+.deskHead,
+.deskTile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.deskTools .search {
+  flex: 1;
+  max-width: 340px;
+  margin-right: auto;
+}
+.deskTools select {
+  width: auto;
+  max-width: 32%;
+  height: 34px;
+  border-radius: 10px;
+}
+.deskTools {
+  margin-top: 12px;
+  padding-bottom: 15px;
+  border-bottom: 1px solid var(--line);
+}
+#deskScroll {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  scroll-padding: 6px;
+  padding: 0 4px 12px;
+}
+.deskGroup {
+  padding: 12px 0 16px;
+}
+.deskGroup + .deskGroup {
+  border-top: 1px solid var(--line);
+}
+.deskHead,
+.deskTile {
+  cursor: grab;
+  gap: 4px;
+}
+.deskHead {
+  margin-bottom: 4px;
+}
+.deskHead .fold {
+  min-width: 0;
+  justify-content: flex-start;
+  flex: 1;
+  height: 32px;
+  font-size: 15px;
+}
+.deskHead .fold strong,
+.deskLabel strong,
+.deskLabel small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deskHead .fold small {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.deskHead .fold i {
+  color: var(--muted);
+}
+.deskHead .fold svg {
+  stroke-width: 2.5;
+  width: 14px;
+}
+.deskHead .fold:disabled {
+  opacity: 1;
+}
+.deskGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(197px, 100%), 1fr));
+  gap: 4px 10px;
+}
+.deskTile {
+  min-width: 0;
+  border-radius: 11px;
+  padding: 2px 4px 2px 2px;
+}
+.deskTile:hover,
+.deskTile:focus-within,
+.deskHead .more:hover {
+  background: var(--sub);
+}
+.deskLaunch {
+  flex: 1;
+  justify-content: flex-start;
+  min-width: 0;
+  padding: 8px 4px;
+  gap: 10px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.deskLaunch:hover,
+.deskHead .fold:hover:enabled {
+  color: var(--accent);
+}
+.deskTile .more,
+.deskHead .more {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  color: var(--muted);
+  border-radius: 50%;
+}
+.deskTile .more:hover,
+.deskHead .more:hover {
+  background: var(--hover);
+  color: var(--accent);
+}
+.more svg {
+  stroke-width: 3;
+}
+.deskMark {
+  width: 35px;
+  height: 35px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 9px;
+  background: #646b79;
+  color: white;
+  font-size: 18px;
+  font-weight: 600;
+}
+.deskMark svg {
+  width: 22px;
+  height: 22px;
+}
+.deskMark.tone0,
+.deskMark.webLinks {
+  background: #226acf;
+}
+.deskMark.tone1 {
+  background: #267865;
+}
+.deskMark.tone2,
+.deskMark.media {
+  background: #7753b1;
+}
+.deskMark.tone3 {
+  background: #b25410;
+}
+.deskMark.tone4 {
+  background: #b53c61;
+}
+.deskMark.tone5 {
+  background: #3f577e;
+}
+.deskMark.folders,
+.deskMark.documents {
+  color: var(--accent);
+  background: var(--selected);
+}
+.deskMark.documents {
+  background: var(--field);
+  color: var(--fg);
+}
+.deskLabel {
+  display: grid;
+  text-align: left;
+  min-width: 0;
+  gap: 3px;
+}
+.deskLabel strong {
+  font-weight: 550;
+  font-size: 13px;
+}
+.deskLabel small,
+#deskFoot,
+.deskBlank,
+.dropHint,
+#deskFields p {
+  color: var(--muted);
+}
+.deskLabel small {
+  font-size: 12px;
+}
+.broken small,
+#deskAlert,
+.danger {
+  color: var(--warn);
+}
+.dropHere {
+  background: var(--selected);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+.dropHint {
+  grid-column: 1/-1;
+  border: 1px dashed var(--line);
+  padding: 14px;
+  border-radius: 10px;
+  text-align: center;
+}
+.deskBlank {
+  margin: 12vh auto;
+  text-align: center;
+}
+#deskStatus {
+  color: var(--fg);
+  font-size: 13px;
+  background: var(--sub);
+  padding: 8px;
+  border-radius: 7px;
+}
+#deskFoot {
+  font-size: 12px;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+#deskTotal {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#deskHeading {
+  overflow-wrap: anywhere;
+}
+#deskFields p,
+#deskAlert {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 12px 0;
+}
+.deskCommands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+#deskButtons {
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+#deskDialog .plain:hover,
+.deskTools .plain:hover {
+  background: var(--hover);
+}
+@media (forced-colors: active) {
+  .deskMark {
+    border: 1px solid CanvasText;
+  }
+}

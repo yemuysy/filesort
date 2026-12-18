@@ -1,12 +1,13 @@
 {
   "productName": "FileSort",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "identifier": "io.github.yemuysy.filesort",
   "build": { "frontendDist": "ui" },
   "app": {
     "windows": [
       {
         "title": "FileSort",
+        "dragDropEnabled": false,
         "width": 1130,
         "height": 752,
         "minWidth": 900,

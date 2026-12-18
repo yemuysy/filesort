@@ -18,6 +18,16 @@ App interface shown with sample data.
 
 ![Review original paths before undoing moves](docs/screenshots/en/detail.png)
 
+## Desktop groups
+
+![Desktop groups with sample shortcuts, folders and documents](docs/screenshots/en/desktop.png)
+
+Choose **Desktop** in the sidebar or press **Ctrl + Shift + D** (Command on Mac) in FileSort. The view reads up to 5,000 top-level items, including the public desktop on Windows. It reopens if active at exit. Choose **Organize files** to leave it. Grouping changes only this view. It leaves files, shortcuts and system icon positions alone.
+
+- Use **New group**, then drag items and group headings. Use the **…** menu to change groups or order without dragging. **Alt + ↑/↓** moves a focused item. Search includes collapsed groups.
+- Select an item to open it with the system. Open only items you trust. Use **…** to open the containing folder. Windows checks some local shortcut targets. Unverified targets may still work. Refresh after changes. Hidden entries, symbolic links and reparse points are skipped.
+- **Layout** exports a new JSON file with group names, item identifiers and order. Keep it private. Restore and reset require confirmation. Identifiers depend on the name and source desktop. Renamed items may need regrouping and a replacement with the same name can inherit a group. Layout recovery does not restore deleted files.
+
 <!-- /gallery -->
 
 Choose **Custom extensions** and enter pdf,txt=Notes; jpg,png=Photos to map supported file extensions to single-level folders. Unmatched files are skipped. Optional polling rescans each minute for changes or refreshes every five minutes after the first preview. Scans rehash files. Use small folders. Filters, selection and open dialogs suspend polling. Stop it above the preview. It resets on restart.

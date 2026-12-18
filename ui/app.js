@@ -1,6 +1,12 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const icons = {
+  doc: "M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4",picture:"M3 4h18v16H3zM3 16l5-5 4 4 3-3 6 6M15 8a1 1 0 1 1 2 0 1 1 0 1 1-2 0",
+  monitor:'M3 4h18v13H3zM12 17v4m-5 0h10',
+  plus:'M12 5v14M5 12h14',
+  layout:'M4 7h9m4 0h3M4 17h3m4 0h9M13 4v6m-6 4v6',
+  more:'M5 12h.1M12 12h.1M19 12h.1',
+  down:'M5 9l7 7 7-7',
   tree: 'M5 4v13h5M5 8h5m0-3h10v6H10zM10 14h10v6H10z',
   right: 'M9 5l7 7-7 7',
   copy: 'M8 8h12v13H8zM4 16V4h12',
@@ -73,6 +79,7 @@ function translate() {
 }
 function focusView(next, category = '') {
   view = next;
+  try { localStorage.setItem('desk.start', String(next==='desktop')); } catch {}
   group = category;
   tab = 'all';
   $('search').value = '';
@@ -90,7 +97,7 @@ function draw() {
   $('notice').hidden = !error;
   say('notice', error ? t(error) : '');
   label($('side'), t($('sidebar').hidden ? 'show' : 'hide'));
-  for (const id of ['organize', 'history', 'duplicates']) {
+  for (const id of ['organize', 'history', 'duplicates', 'desktop']) {
     $(id).classList.toggle('selected', id === view && !group);
     $(id).setAttribute('aria-pressed', String(id === view && !group));
   }
@@ -110,10 +117,13 @@ function draw() {
   }
   say('title', t(group || (view === 'organize' && plan ? 'review' : view)));
   $('setup').hidden = !start;
-  $('content').hidden = start;
-  $('action').hidden = hist;
+  const desk = view==='desktop';
+  $('content').hidden = start || desk;
+  $('deskPanel').hidden = !desk;
+  $('newGroup').hidden = !desk;
+  $('action').hidden = hist || desk;
   $('refresh').hidden = start;
-  $('refresh').lastElementChild.textContent = t(hist ? 'reload' : 'refresh');
+  $('refresh').lastElementChild.textContent = t(hist || desk ? 'reload' : 'refresh');
   say('action', t(start ? 'preview' : 'apply'));
   $('action').disabled = start ? !source || !target : !chosen.size;
   for (const [id, p] of [
@@ -139,6 +149,11 @@ function draw() {
   const mode=$('schedule').value
   $('pauseAuto').hidden=start||hist||mode==='off'
   say('pauseAuto',t(mode)+'  ·  '+t('pauseAuto'))
+  if (desk) {
+    $('pauseAuto').hidden=true;
+    desktopPane.render();
+    return;
+  }
   if (start) return;
   label($('search'), ($('search').placeholder = t(hist ? 'searchHistory' : 'search')));
   $('paths').hidden = hist;
@@ -344,7 +359,7 @@ async function run(stage, fn) {
   busy = true;
   error = '';
   $('notice').hidden = true;
-  const controls = ['sidebar', 'setup', 'content', document.querySelector('header')];
+  const controls = ['sidebar', 'setup', 'content', 'deskPanel', document.querySelector('header')];
   controls.forEach((k) => ((typeof k === 'string' ? $(k) : k).inert = true));
   $('progress').hidden = false;
   $('bar').removeAttribute('value');
@@ -377,6 +392,11 @@ async function run(stage, fn) {
 }
 function navigate(next, category) {
   error = '';
+  if (next === 'desktop') {
+    focusView(next);
+    draw();
+    return desktopPane.refresh();
+  }
   if (next === 'history')
     return run('waiting', async () => {
       batches = await invoke('history');
@@ -409,7 +429,7 @@ function scan(auto=false) {
     }catch(e){stopPreview();discard();throw e}
   });
 }
-for (const id of ['organize', 'history', 'duplicates']) $(id).onclick = () => navigate(id);
+for (const id of ['organize', 'history', 'duplicates', 'desktop']) $(id).onclick = () => navigate(id);
 for (const id of ['all', 'ready', 'conflicts'])
   $(id).onclick = () => {
     tab = id;
@@ -430,7 +450,7 @@ $('stop').onclick = async () => {
   say('stage', t('stopping'));
   await invoke('cancel');
 };
-$('refresh').onclick = () => (view === 'history' ? navigate('history') : scan());
+$('refresh').onclick = () => view==='desktop' ? desktopPane.refresh() : (view === 'history' ? navigate('history') : scan());
 $('action').onclick = () => (setup() ? scan() : review(plan));
 $('paths').onclick = () => {
   discard();
@@ -453,7 +473,8 @@ document.addEventListener('keydown', (e) => {
   const key = e.key.toLowerCase();
   if (['b', 'f', 'r'].includes(key)) e.preventDefault();
   if (key === 'b') $('side').click();
-  if (key === 'f' && !setup()) $('search').focus();
+  if (key === 'd' && e.shiftKey) {e.preventDefault();navigate('desktop');}
+  if (key === 'f' && !setup()) $(view==='desktop'?'deskSearch':'search').focus();
   if (key === 'r' && !setup()) $('refresh').click();
 });
 document.querySelectorAll('[data-icon]').forEach((n) => icon(n, n.dataset.icon));

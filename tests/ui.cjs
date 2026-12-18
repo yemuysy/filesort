@@ -8,7 +8,7 @@ const browser = process.argv[2];
 if (!browser) throw Error('Pass a Chrome or Chromium executable / 请指定 Chrome 或 Chromium 路径');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'filesort-test-'));
 try {
-  for (const x of ['app.js', 'messages.js', 'style.css'])
+  for (const x of ['app.js', 'messages.js', 'style.css', 'desk.css', 'desk.js'])
     fs.copyFileSync('ui/' + x, path.join(dir, x));
   fs.copyFileSync('tests/desktop.js', path.join(dir, 'desktop.js'));
   const file = path.join(dir, 'test.html');
@@ -20,6 +20,10 @@ try {
   );
   for (const [key, width, dark] of [
     ['zh', 1130, false],
+    ['zh-desk', 1130, false],
+    ['en-desk', 1130, true],
+    ['zh-desk-small', 900, true],
+    ['en-desk-small', 900, false],
     ['en-preview', 900, true],
     ['en-history', 900, false],
     ['zh-preview', 900, true],
@@ -33,7 +37,7 @@ try {
       '--disable-sync',
       '--user-data-dir=' + path.join(dir, key),
       '--window-size=' + width + ',590',
-      '--virtual-time-budget=2400',
+      '--virtual-time-budget=4800',
       '--dump-dom',
     ];
     if (dark) args.push('--force-dark-mode');
