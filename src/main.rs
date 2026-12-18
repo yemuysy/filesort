@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #[cfg(windows)]
 mod boxes;
+#[cfg(windows)]
+mod integration;
 mod versions;
 use filesort::{Batch, Plan, Report, Result};
 use std::{
@@ -198,7 +200,22 @@ async fn desktop_layout(data: Option<String>) -> Result<Option<String>> {
     .map_err(|_| "failed")?
 }
 fn main() {
+    #[cfg(windows)]
+    let Some(instance) = integration::Instance::first() else {
+        return;
+    };
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    #[cfg(windows)]
+    if integration::mode() == "restore" {
+        context.config_mut().app.windows[0].visible = false;
+    }
     tauri::Builder::default()
+        .setup(move |_app| {
+            #[cfg(windows)]
+            instance.listen(_app.handle().clone());
+            Ok(())
+        })
         .manage(Shared::default())
         .on_window_event(|window, event| {
             #[cfg(windows)]
@@ -221,6 +238,10 @@ fn main() {
             #[cfg(windows)]
             boxes::box_action,
             #[cfg(windows)]
+            integration::box_mode,
+            #[cfg(windows)]
+            integration::box_settings,
+            #[cfg(windows)]
             boxes::box_icons,
             desktop_list,
             desktop_layout,
@@ -234,6 +255,6 @@ fn main() {
             details,
             undo
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("FileSort could not start / 文件归档启动失败");
 }

@@ -287,3 +287,20 @@
     min-width: 80px;
   }
 }
+
+#deskFields label.boxSwitch {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 15px;
+}
+#deskFields .boxSwitch input {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+#deskFields .boxSwitch + p {
+  margin: 7px 0 0 26px;
+}

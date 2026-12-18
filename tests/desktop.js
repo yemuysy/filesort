@@ -65,11 +65,18 @@ let exported,
   restoreText,
   opened = [],
   readError = false;
+window.sampleSettings = { login: false, menu: false };
 window.__TAURI__ = {
   core: {
     invoke: async (cmd, args) => {
       switch (cmd) {
-        case 'release_info': return {windows:true};
+        case 'box_settings':
+          if (args.action !== 'read') window.sampleSettings[args.action] = args.on;
+          return { ...window.sampleSettings };
+        case 'box_mode':
+          return 'normal';
+        case 'release_info':
+          return { windows: true };
         case 'desktop_list':
           if (readError) throw 'deskUnavailable';
           return { items: deskSample, skipped: 0 };
@@ -216,6 +223,20 @@ window.addEventListener('load', async () => {
       await new Promise((r) => setTimeout(r, 30));
       check(!get('deskPanel').hidden && tiles().length === 18 && opened.length === 0, 'desk');
       check(get('title').textContent === (zh ? '桌面' : 'Desktop'), 'desktop title');
+      await click('boxMenu');
+      act('boxSystemOptions');
+      await new Promise((r) => setTimeout(r, 25));
+      for (let i = 0; i < 2; i++) {
+        const opt = () => document.querySelectorAll('.boxSwitch input')[i];
+        check(!opt().checked, 'off by default');
+        opt().click();
+        await new Promise((r) => setTimeout(r, 25));
+        check(opt().checked, 'enabled');
+        opt().click();
+        await new Promise((r) => setTimeout(r, 25));
+        check(!opt().checked, 'revoked');
+      }
+      act('close');
       field.value = 'Orbit';
       fire(field, 'input');
       check(tiles().length === 2, 'same name');

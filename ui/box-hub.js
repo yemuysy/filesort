@@ -79,10 +79,63 @@ window.boxHub = (() => {
       else publish(k);
   }
   const toggle = (key) => (opened.has(key) ? stop(key) : show(key));
+  async function settings() {
+    desk.dialog(t('boxSystemOptions'), null, null);
+    const read = (action = 'read', on = false) =>
+      invoke('box_settings', { action, on, zh: lang === 0 });
+    const report = (e) => say('deskAlert', t(Object.hasOwn(messages, e) ? e : 'boxSettingFailed'));
+    const token = el('div');
+    list.append(token);
+    const update = (state) => {
+      if (!token.isConnected) return;
+      token.replaceChildren();
+      for (const [action, title, explain] of [
+        ['login', 'boxStart', 'boxLoginInfo'],
+        ['menu', 'boxContext', 'boxContextInfo'],
+      ]) {
+        const field = el('input');
+        field.type = 'checkbox';
+        field.checked = state[action];
+        const disabled = action === 'login' && state.disabled;
+        const conflict = state[action + 'Conflict'];
+        field.disabled = conflict || (disabled && !field.checked);
+        const caption = el('label', undefined, 'boxSwitch');
+        caption.append(field, el('strong', t(title)));
+        const hint = el('p', t(explain));
+        hint.id = 'about-' + action;
+        field.setAttribute('aria-describedby', hint.id);
+        token.append(caption, hint);
+        if (conflict || disabled)
+          token.append(el('p', t(conflict ? 'boxSettingConflict' : 'boxSystemOff'), 'danger'));
+        field.onchange = async () => {
+          const on = field.checked;
+          token.inert = true;
+          say('deskAlert', '');
+          try {
+            const next = await read(action, on);
+            if (next[action] !== on) throw 'boxSettingFailed';
+            update(next);
+          } catch (e) {
+            field.checked = !on;
+            report(e);
+          } finally {
+            token.inert = false;
+            token.querySelectorAll('input')[action === 'login' ? 0 : 1]?.focus();
+          }
+        };
+      }
+    };
+    try {
+      update(await read());
+    } catch (e) {
+      if (token.isConnected) report(e);
+    }
+  }
   function menu() {
     desk.dialog(t('boxPreview'), null, null, t('boxHint'));
     const actions = el('div', undefined, 'deskCommands');
     actions.append(desk.btn('boxCreate', () => desk.edit(null, true), 'primary'));
+    actions.append(desk.btn('boxSystemOptions', settings));
     if (!desk.snapshot().length)
       actions.append(
         desk.btn('boxTemplate', () => {
@@ -197,10 +250,32 @@ window.boxHub = (() => {
     return !$('notice').hidden;
   }
   $('boxMenu').onclick = menu;
+  async function start(mode) {
+    if (mode === 'normal') return;
+    if (mode === 'restore' && !previous().length) {
+      await call('quit');
+      return;
+    }
+    if (view !== 'desktop') await navigate('desktop');
+    while (busy) await new Promise((r) => setTimeout(r, 45));
+    if (mode === 'restore') {
+      for (const key of previous()) await show(key, false);
+      if (!opened.size) await call('quit');
+    } else if (mode === 'new') {
+      if (document.querySelector('dialog[open]')) return;
+      desk.edit(null, true);
+    }
+  }
   invoke('release_info', { check: false })
     .then((info) => {
       enabled = !!info.windows;
       $('boxMenu').hidden = !enabled;
+      if (enabled) {
+        window.createFileSortBox = () => start('new').catch(error);
+        invoke('box_mode')
+          .then((mode) => start(window.pendingFileSortBox ? 'new' : mode))
+          .catch(error);
+      }
     })
     .catch(() => {});
   return {

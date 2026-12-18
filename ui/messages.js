@@ -1,10 +1,18 @@
 const messages = {
+ boxSystemOptions:['登录与右键菜单','Login & context menu'],
+ boxStart:['登录时启动','Start at login'],boxContext:['桌面右键显示“新建格子”','Show New box on the desktop menu'],
+ boxLoginInfo:['登录后仅恢复上次打开的格子，无格子时不运行。若不想继续常驻，可从格子菜单完全退出。关闭开关只影响下次登录。','Restore open boxes at sign-in without opening the organizer. If none are saved, FileSort exits. Use Quit to stop the current session. Turning this off affects future sign-ins.'],
+ boxContextInfo:['在 Windows 桌面空白处右键查找 FileSort。必要时选择“显示更多选项”。移动或移除便携版前，请先关闭这两个开关。','Right-click an empty area of the Windows desktop and look for FileSort, under Show more options if needed. Turn both options off before moving or removing this portable app.'],
+ boxSettingFailed:['设置未保存，请检查权限后重试。','Setting not saved. Check permissions and try again.'],
+ boxSettingConflict:['该入口来自其他路径。请先在原安装位置移除它。','Entry belongs to another path. Remove it from the original installation first.'],
+ boxSystemOff:['已被系统禁用，请在 Windows 的启动应用设置中查看。','Disabled by Windows. Check Startup apps in Settings.'],
+
  boxTint:['背景透明度','Background transparency'],boxResetTint:['恢复默认值','Reset to default'],boxTintAll:['应用到所有格子','Apply to all boxes'],
  boxTemplate:['新建六个常用格子','Create six starter boxes'],boxDev:['开发','Development'],boxSystem:['系统工具','System tools'],boxTools:['开发工具','Developer tools'],boxLife:['生活','Personal'],boxDaily:['日常','Everyday'],boxFiles:['文件','Files'],
  boxTemplateHint:['将创建六个空格子。不会自动分配或移动桌面项目。','Create six empty boxes. Desktop items stay in place and are not assigned automatically.'],
 
- boxMenu:['桌面格子','Desktop boxes'],boxPreview:['桌面格子 · Windows 预览','Desktop boxes · Windows preview'],
- boxHint:['格子显示在普通窗口下方，保留系统桌面图标。拖动标题可移动，拖动边缘可缩放。此预览不会设置登录自启。','Boxes sit below regular windows. Desktop icons stay in place. Drag the title to move or an edge to resize. This preview does not start at login.'],
+ boxMenu:['桌面格子','Desktop boxes'],boxPreview:['桌面格子 · Windows','Desktop boxes · Windows'],
+ boxHint:['格子显示在普通窗口下方，保留系统桌面图标。拖动标题可移动，拖动边缘可缩放。靠近边缘自动对齐，按住 Shift 暂停吸附。','Boxes sit below regular windows. Desktop icons stay in place. Drag the title to move or an edge to resize. Hold Shift while dragging to bypass edge snapping.'],
  boxCreate:['新建格子','New box'],boxShow:['显示格子','Show box'],boxStop:['收起格子','Close box'],boxHide:['只显示格子','Show boxes only'],boxMain:['打开 FileSort','Open FileSort'],boxArrange:['重新排列','Arrange boxes'],boxReopen:['恢复上次格子','Restore last boxes'],boxQuit:['完全退出','Quit FileSort'],boxError:['无法操作桌面格子，请重新打开 FileSort。','Could not update desktop boxes. Reopen FileSort.'],boxLimit:['最多同时打开 12 个格子。','Open up to 12 boxes at a time.'],
  boxAdd:['添加桌面项目','Add desktop items'],boxFind:['查找桌面项目','Find desktop items'],boxEmpty:['拖入桌面项目或点击“＋”添加','Drop desktop items here or select + to add'],boxEmptyHint:['可将已有的自定义分组显示为桌面格子。','Show any custom group as a desktop box.'],
  boxOnly:['只能添加当前桌面的文件、文件夹或快捷方式。','Only files, folders and shortcuts on your desktop can be added.'],

@@ -285,6 +285,7 @@
     choices = data.choices;
     document.documentElement.lang = lang ? 'en' : 'zh-CN';
     document.title = $('name').textContent = data.group.name;
+    $('name').title = t('boxHint');
     label($('menu'), t('boxManage'));
     label($('add'), t('boxAdd'));
     $('close').textContent = t('close');
@@ -311,10 +312,16 @@
     localStorage.setItem('boxFold.' + key, String(f));
     folded(f);
   };
+  $('name').title = t('boxHint');
   $('name').onpointerdown = (e) => {
     if (e.button === 0) action('drag').catch(() => note('boxError'));
   };
   $('name').oncontextmenu = (e) => {
+    e.preventDefault();
+    more();
+  };
+  grid.oncontextmenu = (e) => {
+    if (e.target.closest('button')) return;
     e.preventDefault();
     more();
   };

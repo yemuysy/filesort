@@ -1,4 +1,5 @@
 pub mod desktop;
+pub mod snap;
 use chrono::{DateTime, Local};
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};

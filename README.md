@@ -28,17 +28,19 @@ Choose **Desktop** in the sidebar or press **Ctrl + Shift + D** (Command on Mac)
 - Select an item to open it with the system. Open only items you trust. Use **…** to open the containing folder. Windows checks some local shortcut targets. Unverified targets may still work. Refresh after changes. Hidden entries, symbolic links and reparse points are skipped.
 - **Layout** exports a new JSON file with group names, item identifiers and order. Keep it private. Restore and reset require confirmation. Identifiers depend on the name and source desktop. Renamed items may need regrouping and a replacement with the same name can inherit a group. Layout recovery does not restore deleted files.
 
-## Windows preview · Desktop boxes
+## Windows · Desktop boxes
 
 ![Separate desktop boxes and background transparency, illustrated with sample items](docs/screenshots/en/boxes.png)
 
-In the Windows 0.4.0 beta choose **Desktop → Desktop boxes → New box** or show an existing custom group. If no custom groups exist, choose **Create six starter boxes** to create an empty set. The sample above uses a test background and fallback initials. Windows uses available shell icons.
+On Windows choose **Desktop → Desktop boxes → New box** or show an existing custom group. If no custom groups exist, choose **Create six starter boxes** to create an empty set. The sample above uses a test background and fallback initials. Windows uses available shell icons.
 
-- Drag the title to reposition a box. Resize from an edge. Select **+** to add items, or drop files from the top level of the desktop. Double-click or press Enter to open a trusted item. Right-click or press Space for actions. Use Alt + Left/Right to reorder. Removing an item from a box leaves the original in place.
+- Drag the title to reposition a box. Resize from an edge. Nearby boxes align with a 12-unit gap. Hold Shift to move freely. Select **+** to add items, or drop files from the top level of the desktop. Double-click or press Enter to open a trusted item. Right-click or press Space for actions. Use Alt + Left/Right to reorder. Removing an item from a box leaves the original in place.
 - Use **••• → Background transparency** to adjust one box from 0% to 90% (default 58%). Icons and text stay opaque. **Apply to all boxes** also changes the default for new boxes. High contrast or reduced transparency can override appearance.
 - **Show boxes only** hides the main window. Use a box menu to return or quit. Closing the main window closes every box. Next time choose **Restore last boxes**. Geometry and transparency are local to this device and separate from group JSON.
 
-These are optional bottom-level windows, up to 12 at once. Original desktop icons remain visible. There is no automatic log-in startup, shell takeover or import from another desktop manager. Show Desktop and changes to monitor layouts still need manual testing. macOS and Linux retain in-app groups only.
+In **Desktop boxes → Login & context menu**, both switches start off. **Start at login** restores the last open boxes only. **Show New box on the desktop menu** adds a per-user entry when you right-click an empty part of the Windows desktop. Look under **Show more options** if needed. Right-click inside an empty area of a box for the same action. Disable both integrations before removing or moving the portable executable. Turning off login startup affects the next sign-in.
+
+These are optional bottom-level windows, up to 12 at once. Original desktop icons remain visible. FileSort does not take over the shell or import another desktop manager’s layout. Show Desktop and changes to monitor layouts still need manual testing. macOS and Linux retain in-app groups only.
 
 <!-- /gallery -->
 

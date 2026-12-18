@@ -224,6 +224,7 @@ pub async fn box_action(
                     let _ = w.destroy();
                     return Err(e);
                 }
+                attach(&w)?;
                 watch(&w);
                 w.show().map_err(|_| ERR)?;
             }
@@ -360,4 +361,80 @@ pub async fn box_icons(window: WebviewWindow, ids: Vec<String>) -> Result<Vec<(S
     })
     .await
     .map_err(|_| ERR)?
+}
+
+use filesort::snap::{offset, Edges};
+use windows_sys::Win32::{
+    Foundation::{HWND, RECT},
+    UI::{
+        HiDpi::GetDpiForWindow,
+        Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT},
+    },
+};
+thread_local! {static BOXES:std::cell::RefCell<Vec<HWND>>=const{std::cell::RefCell::new(Vec::new())};}
+fn edges(r: RECT) -> Edges {
+    Edges(r.left, r.top, r.right, r.bottom)
+}
+// This subclass is attached only to our own box windows, on their UI thread.
+unsafe extern "system" fn align_box(
+    hwnd: HWND,
+    msg: u32,
+    wp: usize,
+    lp: isize,
+    id: usize,
+    _: usize,
+) -> isize {
+    if msg == WM_NCDESTROY {
+        BOXES.with(|list| list.borrow_mut().retain(|&h| h != hwnd));
+        RemoveWindowSubclass(hwnd, Some(align_box), id);
+    }
+    if msg == WM_MOVING && lp != 0 && GetKeyState(VK_SHIFT as i32) >= 0 {
+        let rect = &mut *(lp as *mut RECT);
+        let mut info = MONITORINFO::default();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(MonitorFromRect(rect, MONITOR_DEFAULTTONEAREST), &mut info) != 0 {
+            let peers = BOXES.with(|list| list.borrow().clone());
+            let others: Vec<_> = peers
+                .into_iter()
+                .filter_map(|p| {
+                    let mut r = RECT::default();
+                    (p != hwnd
+                        && IsWindowVisible(p) != 0
+                        && IsIconic(p) == 0
+                        && GetWindowRect(p, &mut r) != 0)
+                        .then(|| edges(r))
+                })
+                .collect();
+            let (dx, dy) = offset(
+                edges(*rect),
+                edges(info.rcWork),
+                &others,
+                GetDpiForWindow(hwnd),
+            );
+            rect.left += dx;
+            rect.right += dx;
+            rect.top += dy;
+            rect.bottom += dy;
+            return 1;
+        }
+    }
+    DefSubclassProc(hwnd, msg, wp, lp)
+}
+fn attach(w: &WebviewWindow) -> Result<()> {
+    let handle = w.hwnd().map_err(|_| ERR)?.0 as usize;
+    let (tx, rx) = std::sync::mpsc::channel();
+    w.run_on_main_thread(move || unsafe {
+        let h = handle as HWND;
+        let ok = SetWindowSubclass(h, Some(align_box), 1, 0) != 0;
+        if ok {
+            BOXES.with(|l| l.borrow_mut().push(h))
+        }
+        let _ = tx.send(ok);
+    })
+    .map_err(|_| ERR)?;
+    if rx.recv_timeout(std::time::Duration::from_secs(3)) != Ok(true) {
+        let _ = w.destroy();
+        return Err(ERR);
+    }
+    Ok(())
 }
