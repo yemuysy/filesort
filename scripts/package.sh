@@ -5,7 +5,7 @@ v=$(node -p 'require("./tauri.conf.json").version')
 tag=v$v
 if [[ ${GITHUB_REF_TYPE:-} == tag ]]; then
   tag=$GITHUB_REF_NAME
-  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] && [[ ${tag%%-*} = "v$v" ]] || exit 2
+  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] && [[ "$tag" = "v$v" ]] || exit 2
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -37,8 +37,8 @@ case "$(uname -s)" in
 <key>CFBundleExecutable</key><string>$app</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIdentifier</key><string>io.github.yemuysy.filesort</string>
-<key>CFBundleShortVersionString</key><string>$v</string>
-<key>CFBundleVersion</key><string>$v</string>
+<key>CFBundleShortVersionString</key><string>${v%%-*}</string>
+<key>CFBundleVersion</key><string>${v%%-*}</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

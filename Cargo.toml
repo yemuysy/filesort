@@ -1,6 +1,6 @@
 [package]
 name = "filesort"
-version = "0.3.0"
+version = "0.4.0-beta.1"
 edition = "2021"
 license = "MIT"
 description = "Preview and undo file organization"
@@ -32,3 +32,6 @@ required-features = ["desktop"]
 
 [target.'cfg(windows)'.dependencies]
 windows = { version="0.62.2", features=["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem"] }
+
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation","Win32_Graphics_Gdi","Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_Storage_FileSystem"] }
+png = "0.18.1"

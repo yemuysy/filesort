@@ -17,6 +17,11 @@ fn parts(v: &str) -> Option<[u32; 3]> {
     }
     a.next().is_none().then_some(n)
 }
+fn is_update(v: &str) -> Result<bool, ()> {
+    let target = parts(v).ok_or(())?;
+    let running = parts(env!("CARGO_PKG_VERSION").split('-').next().unwrap_or("")).ok_or(())?;
+    Ok(target > running || (target == running && current().contains('-')))
+}
 fn inspect() -> Result<Value, ()> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
     let mut c = Command::new("curl");
@@ -47,7 +52,7 @@ fn inspect() -> Result<Value, ()> {
         .as_str()
         .and_then(|s| s.strip_prefix('v'))
         .ok_or(())?;
-    let newer = parts(v).ok_or(())? > parts(current()).ok_or(())?;
+    let newer = is_update(v)?;
     let name = format!("FileSort-v{v}-windows-x64.zip");
     let bytes = release["assets"]
         .as_array()
@@ -73,7 +78,7 @@ pub fn release_task(rollback: bool, zh: bool, version: String) -> Result<(), ()>
     if !cfg!(all(windows, target_arch = "x86_64")) {
         return Err(());
     }
-    if !rollback && parts(&version).ok_or(())? <= parts(current()).ok_or(())? {
+    if !rollback && !is_update(&version)? {
         return Err(());
     }
     let exe = std::env::current_exe().map_err(|_| ())?;

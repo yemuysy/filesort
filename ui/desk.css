@@ -254,3 +254,36 @@
     border: 1px solid CanvasText;
   }
 }
+.boxRows {
+  max-height: 210px;
+  overflow: auto;
+  padding: 3px;
+}
+.boxRow {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 2px;
+  border-top: 1px solid var(--line);
+}
+.boxRow strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.deskTools .plain {
+  flex: none;
+}
+@media (max-width: 990px) {
+  .deskTools {
+    gap: 6px;
+  }
+  .deskTools .plain {
+    padding: 6px 10px;
+  }
+  .deskTools .search {
+    min-width: 80px;
+  }
+}

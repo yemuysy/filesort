@@ -69,6 +69,7 @@ window.__TAURI__ = {
   core: {
     invoke: async (cmd, args) => {
       switch (cmd) {
+        case 'release_info': return {windows:true};
         case 'desktop_list':
           if (readError) throw 'deskUnavailable';
           return { items: deskSample, skipped: 0 };

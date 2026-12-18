@@ -8,9 +8,26 @@ const browser = process.argv[2];
 if (!browser) throw Error('Pass a Chrome or Chromium executable / 请指定 Chrome 或 Chromium 路径');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'filesort-test-'));
 try {
-  for (const x of ['app.js', 'messages.js', 'style.css', 'desk.css', 'desk.js'])
+  for (const x of [
+    'app.js',
+    'messages.js',
+    'style.css',
+    'desk.css',
+    'desk.js',
+    'box-hub.js',
+    'box.css',
+    'box.js',
+  ])
     fs.copyFileSync('ui/' + x, path.join(dir, x));
   fs.copyFileSync('tests/desktop.js', path.join(dir, 'desktop.js'));
+  fs.copyFileSync('tests/boxes.js', path.join(dir, 'boxes.js'));
+  const sample = path.join(dir, 'box.html');
+  fs.writeFileSync(
+    sample,
+    fs
+      .readFileSync('ui/box.html', 'utf8')
+      .replace('<script defer', '<script src="boxes.js"></script><script defer'),
+  );
   const file = path.join(dir, 'test.html');
   fs.writeFileSync(
     file,
@@ -19,6 +36,8 @@ try {
       .replace('<script defer', '<script src="desktop.js"></script><script defer'),
   );
   for (const [key, width, dark] of [
+    ['zh-slider-0', 330, false],
+    ['en-slider-1', 500, true],
     ['zh', 1130, false],
     ['zh-desk', 1130, false],
     ['en-desk', 1130, true],
@@ -41,11 +60,15 @@ try {
       '--dump-dom',
     ];
     if (dark) args.push('--force-dark-mode');
-    const p = spawnSync(browser, [...args, pathToFileURL(file).href + '#' + key], {
-      encoding: 'utf8',
-      windowsHide: true,
-      timeout: 30000,
-    });
+    const p = spawnSync(
+      browser,
+      [...args, pathToFileURL(key.includes('slider') ? sample : file).href + '#' + key],
+      {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 30000,
+      },
+    );
     if (p.status !== 0 || !p.stdout.includes('data-qa="pass"'))
       throw Error(key + ' ' + (p.error || p.stdout?.match(/data-qa="[^"]+"/)?.[0] || p.stderr));
     console.log('OK', key);

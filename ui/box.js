@@ -1,0 +1,351 @@
+'use strict';
+(async () => {
+  const $ = (id) => document.getElementById(id),
+    hub = new BroadcastChannel('filesort-boxes');
+  const invoke = (cmd, data) => window.__TAURI__.core.invoke(cmd, data);
+  const action = (action) => invoke('box_action', { action });
+  let lang = (localStorage.getItem('locale') || navigator.language).startsWith('zh') ? 0 : 1;
+  const t = (k) => (messages[k] || messages.boxError)[lang];
+  const key = await action('id');
+  const send = (action, data = {}) => hub.postMessage({ action, key, ...data });
+  const panel = $('panel'),
+    opts = $('options'),
+    grid = $('grid'),
+    cache = new Map();
+  let rows = [],
+    choices = [],
+    timer,
+    storageTimer,
+    loaded = false,
+    drag = null,
+    suppress = false;
+  function note(k) {
+    $('toast').textContent = t(k);
+    $('toast').hidden = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => ($('toast').hidden = true), 4500);
+  }
+  function label(n, s) {
+    n.title = s;
+    n.setAttribute('aria-label', s);
+  }
+  function command(name, fn) {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.onclick = () => {
+      panel.close();
+      fn();
+    };
+    opts.append(b);
+    return b;
+  }
+  const tintKey = 'boxTint.' + key;
+  const defaultTint = 58;
+  function tint(value) {
+    const pct =
+      value !== null && Number.isFinite(+value)
+        ? Math.max(0, Math.min(90, Math.round(+value)))
+        : defaultTint;
+    document.documentElement.style.setProperty('--alpha', ((100 - pct) / 100).toFixed(2));
+    return pct;
+  }
+  tint(localStorage.getItem(tintKey) ?? localStorage.getItem('boxDefaultTint'));
+  addEventListener('storage', (e) => {
+    if (e.key === tintKey) tint(e.newValue);
+  });
+  function transparency() {
+    menu(() => {
+      panel.classList.add('tint');
+      const slider = document.createElement('input'),
+        hint = document.createElement('label'),
+        pct = document.createElement('output');
+      slider.id = 'tint';
+      slider.type = 'range';
+      slider.min = '0';
+      slider.max = '90';
+      slider.step = '1';
+      hint.htmlFor = slider.id;
+      hint.append(t('boxTint'), pct);
+      opts.append(hint, slider);
+      const preview = (v) => {
+        const n = tint(v);
+        slider.value = String(n);
+        pct.textContent = n + '%';
+        slider.setAttribute('aria-valuetext', pct.textContent);
+      };
+      preview(localStorage.getItem(tintKey) ?? localStorage.getItem('boxDefaultTint'));
+      const change = (v) => {
+        preview(v);
+        try {
+          localStorage.setItem(tintKey, slider.value);
+        } catch {
+          note('write');
+        }
+      };
+      slider.oninput = () => change(slider.value);
+      command(t('boxTintAll'), () => {
+        try {
+          for (const g of choices) localStorage.setItem('boxTint.' + g.key, slider.value);
+          localStorage.setItem('boxDefaultTint', slider.value);
+        } catch {
+          note('write');
+        }
+      });
+      command(t('boxResetTint'), () => change(defaultTint));
+    });
+    $('tint').focus();
+  }
+  function menu(build) {
+    panel.classList.remove('tint');
+    opts.replaceChildren();
+    build();
+    if (!panel.open) panel.showModal();
+    panel.scrollTop = 0;
+    opts.firstElementChild?.focus();
+  }
+  function main(newBox = false) {
+    action('main')
+      .then(() => send(newBox ? 'new' : 'main'))
+      .catch(() => note('boxError'));
+  }
+  function more() {
+    menu(() => {
+      command(t('boxTint'), transparency);
+      command(t('boxAdd'), () => send('picker'));
+      command(t('boxCreate'), () => main(true));
+      command(t('boxReload'), () => send('refresh'));
+      command(t('boxMain'), () => main());
+      command(t('boxStop'), () => send('stop'));
+      command(t('boxQuit'), () =>
+        menu(() => {
+          const p = document.createElement('p');
+          p.textContent = t('boxExitHint');
+          opts.append(p);
+          command(t('boxQuit'), () => send('quit'));
+        }),
+      );
+    });
+  }
+  function transfer(i, dest, before) {
+    send('transfer', { ids: [i.id], dest, before });
+  }
+  function pick(items) {
+    menu(() => {
+      const search = document.createElement('input');
+      search.type = 'search';
+      label(search, t('boxFind'));
+      search.placeholder = t('boxFind');
+      opts.append(search);
+      const update = () => {
+        while (search.nextSibling) search.nextSibling.remove();
+        const already = new Set(rows.map((i) => i.id));
+        for (const i of items
+          .filter(
+            (i) => !already.has(i.id) && i.name.toLowerCase().includes(search.value.toLowerCase()),
+          )
+          .slice(0, 100)) {
+          command(i.name + ' · ' + t(i.public ? 'sharedDesktop' : 'mine'), () => transfer(i, key));
+        }
+        if (!search.nextSibling) {
+          const p = document.createElement('p');
+          p.textContent = t('boxNoItems');
+          opts.append(p);
+        }
+      };
+      search.oninput = update;
+      update();
+    });
+  }
+  async function open(i, reveal = false) {
+    if (!reveal && i.state !== 'available') {
+      note(i.state === 'broken' ? 'broken' : 'boxNoLaunch');
+      return;
+    }
+    try {
+      await invoke('desktop_open', { id: i.id, stamp: i.stamp, reveal });
+    } catch (e) {
+      note(Object.hasOwn(messages, e) ? e : 'deskOpenError');
+    }
+  }
+  function tools(i) {
+    menu(() => {
+      command(t('deskReveal'), () => open(i, true));
+      for (const g of choices.filter((g) => g.key !== key))
+        command(t('boxMove') + ' · ' + g.name, () => transfer(i, g.key));
+      command(t('boxRemove'), () => transfer(i, null));
+    });
+  }
+  function setIcon(b, url) {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.draggable = false;
+    img.src = url;
+    b.firstElementChild.replaceWith(img);
+  }
+  async function icons() {
+    const todo = rows
+      .filter((i) => !cache.has(i.id + i.stamp) && i.state === 'available')
+      .slice(0, 64);
+    if (!todo.length) return;
+    const refs = new Map(todo.map((i) => [i.id, i.stamp]));
+    try {
+      const files = await invoke('box_icons', { ids: todo.map((i) => i.id) });
+      for (const [id, data] of files) {
+        if (!refs.has(id)) continue;
+        const url =
+          'data:image/png;base64,' +
+          btoa(Array.from(new Uint8Array(data), (v) => String.fromCharCode(v)).join(''));
+        cache.set(id + refs.get(id), url);
+        const b = grid.querySelector('[data-id="' + id + '"]');
+        if (b && b.dataset.stamp === refs.get(id)) setIcon(b, url);
+      }
+    } catch {} // Initials remain available if the shell has no icon.
+  }
+  function tile(i, n) {
+    const b = document.createElement('button'),
+      mark = document.createElement('i'),
+      name = document.createElement('span');
+    const display = i.name.replace(/\.lnk$/i, '');
+    name.textContent = display;
+    mark.textContent = i.state === 'broken' ? '!' : Array.from(display)[0]?.toUpperCase() || '•';
+    b.append(mark, name);
+    b.dataset.id = i.id;
+    b.dataset.stamp = i.stamp;
+    b.className = i.state;
+    label(
+      b,
+      i.name +
+        ' · ' +
+        t(i.public ? 'sharedDesktop' : 'mine') +
+        (i.state === 'available' ? '' : ' · ' + t(i.state)),
+    );
+    if (cache.has(i.id + i.stamp)) setIcon(b, cache.get(i.id + i.stamp));
+    b.ondblclick = () => {
+      if (!suppress) open(i);
+    };
+    b.oncontextmenu = (e) => {
+      e.preventDefault();
+      tools(i);
+    };
+    b.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        open(i);
+      }
+      if (e.key === ' ' || e.key === 'F2') {
+        e.preventDefault();
+        tools(i);
+      }
+      if (e.altKey && e.key === 'ArrowLeft' && n > 0) transfer(i, key, rows[n - 1].id);
+      if (e.altKey && e.key === 'ArrowRight' && n < rows.length - 1)
+        transfer(i, key, rows[n + 2]?.id);
+    };
+    b.onpointerdown = (e) => {
+      if (e.button === 0) {
+        suppress = false;
+        drag = { x: e.clientX, y: e.clientY };
+        b.setPointerCapture(e.pointerId);
+      }
+    };
+    b.onpointermove = (e) => {
+      if (
+        drag &&
+        b.hasPointerCapture(e.pointerId) &&
+        Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6
+      ) {
+        suppress = true;
+        b.classList.add('dragging');
+      }
+    };
+    b.onpointercancel = () => {
+      drag = null;
+      b.classList.remove('dragging');
+    };
+    b.onpointerup = async (e) => {
+      const moved = drag && suppress;
+      drag = null;
+      b.classList.remove('dragging');
+      if (!moved) return;
+      const before = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-id]')
+        ?.dataset.id;
+      if (before === i.id) return;
+      try {
+        const dest = await action('target');
+        if (dest) transfer(i, dest, dest === key ? before : null);
+      } catch {
+        note('boxError');
+      }
+    };
+    return b;
+  }
+  function render(data) {
+    loaded = true;
+    lang = data.lang;
+    rows = data.rows;
+    choices = data.choices;
+    document.documentElement.lang = lang ? 'en' : 'zh-CN';
+    document.title = $('name').textContent = data.group.name;
+    label($('menu'), t('boxManage'));
+    label($('add'), t('boxAdd'));
+    $('close').textContent = t('close');
+    folded(localStorage.getItem('boxFold.' + key) === 'true');
+    const selected = document.activeElement?.dataset?.id;
+    grid.replaceChildren(...rows.map(tile));
+    if (!rows.length) {
+      const hint = document.createElement('p');
+      hint.textContent = t('boxEmpty');
+      grid.append(hint);
+    }
+    if (selected) grid.querySelector('[data-id="' + selected + '"]')?.focus();
+    icons();
+    window.rememberBox();
+  }
+  function folded(f) {
+    $('fold').setAttribute('aria-expanded', String(!f));
+    $('fold').textContent = f ? '›' : '⌄';
+    label($('fold'), t(f ? 'boxExpand' : 'boxFold'));
+    grid.hidden = f;
+  }
+  $('fold').onclick = () => {
+    const f = !grid.hidden;
+    localStorage.setItem('boxFold.' + key, String(f));
+    folded(f);
+  };
+  $('name').onpointerdown = (e) => {
+    if (e.button === 0) action('drag').catch(() => note('boxError'));
+  };
+  $('name').oncontextmenu = (e) => {
+    e.preventDefault();
+    more();
+  };
+  $('add').onclick = () => send('picker');
+  $('menu').onclick = more;
+  $('close').onclick = () => panel.close();
+  window.leaveBox = () => send('stop');
+  window.boxDrop = (ids, count) => {
+    if (ids.length !== count || !ids.length) note('boxOnly');
+    else send('drop', { ids });
+  };
+  window.rememberBox = () => {
+    clearTimeout(storageTimer);
+    storageTimer = setTimeout(async () => {
+      try {
+        const r = await action('bounds');
+        if (r && r.w > 0 && r.h > 0) localStorage.setItem('boxPos.' + key, JSON.stringify(r));
+      } catch {}
+    }, 200);
+  };
+  hub.onmessage = ({ data: m }) => {
+    if (m?.key !== key) return;
+    if (m.type === 'state') render(m);
+    if (m.type === 'picker') pick(m.items);
+    if (m.error) note(m.error);
+  };
+  send('ready');
+  setTimeout(() => {
+    if (!loaded) send('ready');
+  }, 500);
+  setTimeout(() => {
+    if (!loaded) note('boxError');
+  }, 4500);
+})();

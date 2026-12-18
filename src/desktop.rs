@@ -16,7 +16,7 @@ pub struct Entry {
     pub state: &'static str,
     pub stamp: String,
     #[serde(skip)]
-    path: PathBuf,
+    pub path: PathBuf,
 }
 #[derive(Serialize, Default)]
 pub struct Catalog {

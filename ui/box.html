@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>FileSort</title>
+    <link rel="stylesheet" href="box.css" />
+    <script defer src="messages.js"></script>
+    <script defer src="box.js"></script>
+  </head>
+  <body>
+    <header>
+      <button id="fold" aria-expanded="true">⌄</button><strong id="name">FileSort</strong
+      ><button id="add">＋</button><button id="menu">•••</button>
+    </header>
+    <main id="grid" aria-labelledby="name"></main>
+    <div id="toast" role="status" hidden></div>
+    <dialog id="panel">
+      <div id="options"></div>
+      <button id="close"></button>
+    </dialog>
+  </body>
+</html>

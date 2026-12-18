@@ -12,7 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-24.04, macos-15, macos-15-intel]
+        # Desktop box previews target Windows only. Keep all four builds on main and stable tags.
+        os: ${{ fromJSON(github.ref_type == 'tag' && startsWith(github.ref_name, 'v0.4.0-beta.') && '["windows-2025"]' || '["windows-2025","ubuntu-24.04","macos-15","macos-15-intel"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -28,6 +29,8 @@ jobs:
       - run: node scripts/check.cjs
       - run: node --check ui/app.js
       - run: node --check ui/desk.js
+      - run: node --check ui/box-hub.js
+      - run: node --check ui/box.js
       - run: node tests/messages.cjs
       - run: cargo fmt --check
       - run: cargo test --locked --no-default-features
@@ -64,7 +67,12 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
           test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
           files=(FileSort-"$TAG"-*)
-          test "${#files[@]}" -eq 4
+          if [[ "$TAG" == v0.4.0-beta.* ]]; then
+            test "${#files[@]}" -eq 1
+            test -f "FileSort-$TAG-windows-x64.zip"
+          else
+            test "${#files[@]}" -eq 4
+          fi
           sha256sum "${files[@]}" > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
           opts=(--verify-tag --title "FileSort $TAG" --generate-notes)

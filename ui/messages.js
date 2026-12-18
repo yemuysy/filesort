@@ -1,4 +1,21 @@
 const messages = {
+ boxTint:['背景透明度','Background transparency'],boxResetTint:['恢复默认值','Reset to default'],boxTintAll:['应用到所有格子','Apply to all boxes'],
+ boxTemplate:['新建六个常用格子','Create six starter boxes'],boxDev:['开发','Development'],boxSystem:['系统工具','System tools'],boxTools:['开发工具','Developer tools'],boxLife:['生活','Personal'],boxDaily:['日常','Everyday'],boxFiles:['文件','Files'],
+ boxTemplateHint:['将创建六个空格子。不会自动分配或移动桌面项目。','Create six empty boxes. Desktop items stay in place and are not assigned automatically.'],
+
+ boxMenu:['桌面格子','Desktop boxes'],boxPreview:['桌面格子 · Windows 预览','Desktop boxes · Windows preview'],
+ boxHint:['格子显示在普通窗口下方，保留系统桌面图标。拖动标题可移动，拖动边缘可缩放。此预览不会设置登录自启。','Boxes sit below regular windows. Desktop icons stay in place. Drag the title to move or an edge to resize. This preview does not start at login.'],
+ boxCreate:['新建格子','New box'],boxShow:['显示格子','Show box'],boxStop:['收起格子','Close box'],boxHide:['只显示格子','Show boxes only'],boxMain:['打开 FileSort','Open FileSort'],boxArrange:['重新排列','Arrange boxes'],boxReopen:['恢复上次格子','Restore last boxes'],boxQuit:['完全退出','Quit FileSort'],boxError:['无法操作桌面格子，请重新打开 FileSort。','Could not update desktop boxes. Reopen FileSort.'],boxLimit:['最多同时打开 12 个格子。','Open up to 12 boxes at a time.'],
+ boxAdd:['添加桌面项目','Add desktop items'],boxFind:['查找桌面项目','Find desktop items'],boxEmpty:['拖入桌面项目或点击“＋”添加','Drop desktop items here or select + to add'],boxEmptyHint:['可将已有的自定义分组显示为桌面格子。','Show any custom group as a desktop box.'],
+ boxOnly:['只能添加当前桌面的文件、文件夹或快捷方式。','Only files, folders and shortcuts on your desktop can be added.'],
+ boxRemove:['移出格子','Remove from box'],boxManage:['管理格子','Manage box'],boxExpand:['展开格子','Expand box'],boxFold:['折叠格子','Collapse box'],
+ boxMove:['移动到其他格子','Move to another box'],boxReload:['刷新桌面','Refresh desktop'],
+ boxBusy:['请先完成 FileSort 中的操作。','Finish the current action in FileSort first.'],
+ boxNoItems:['没有其他可添加的项目','No other items to add'],boxSelect:['选择格子','Choose a box'],
+ boxExitHint:['退出 FileSort 将关闭所有格子。下次可以手动恢复。','Quitting closes all boxes. You can restore them manually next time.'],
+ boxNoLaunch:['该目标未核实，请在 FileSort 中检查。','Target unverified. Inspect it in FileSort first.'],
+ boxHintClose:['隐藏主窗口后，点击格子菜单可返回或退出。关闭主窗口会退出全部格子。','Use a box menu to return or quit while the main window is hidden. Closing the main window quits all boxes.'],
+
  desktop:['桌面','Desktop'], newGroup:['新建分组','New group'], deskLayout:['布局','Layout'],
  apps:['应用与快捷方式','Apps & shortcuts'], folders:['文件夹','Folders'], documents:['文稿','Documents'],
  media:['图片与影音','Photos & media'],webLinks:['网页链接','Web links'],otherFiles:['其他文件','Other files'],

@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(windows)]
+mod boxes;
 mod versions;
 use filesort::{Batch, Plan, Report, Result};
 use std::{
@@ -198,9 +200,28 @@ async fn desktop_layout(data: Option<String>) -> Result<Option<String>> {
 fn main() {
     tauri::Builder::default()
         .manage(Shared::default())
+        .on_window_event(|window, event| {
+            #[cfg(windows)]
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                use tauri::Manager;
+                for w in window
+                    .webview_windows()
+                    .into_values()
+                    .filter(|w| w.label().starts_with("box-"))
+                {
+                    let _ = w.destroy();
+                }
+            }
+            #[cfg(not(windows))]
+            let _ = (window, event);
+        })
         .invoke_handler(tauri::generate_handler![
             versions::release_info,
             versions::release_task,
+            #[cfg(windows)]
+            boxes::box_action,
+            #[cfg(windows)]
+            boxes::box_icons,
             desktop_list,
             desktop_layout,
             desktop_open,

@@ -1,0 +1,363 @@
+// Optional Windows preview. Shell items are referenced by inventory ID only.
+use filesort::{desktop, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::HashSet, mem::size_of, os::windows::ffi::OsStrExt, path::Path, ptr::null_mut,
+};
+use tauri::{
+    DragDropEvent, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
+};
+use windows_sys::Win32::{
+    Foundation::POINT,
+    Graphics::Gdi::*,
+    UI::{Shell::*, WindowsAndMessaging::*},
+};
+
+const ERR: &str = "boxError";
+const MAX: usize = 12;
+
+#[derive(Debug, Deserialize, Serialize, Clone, Copy)]
+pub struct Rect {
+    x: i32,
+    y: i32,
+    w: u32,
+    h: u32,
+}
+fn geometry(win: &WebviewWindow) -> Result<Rect> {
+    let p = win.outer_position().map_err(|_| ERR)?;
+    let s = win.outer_size().map_err(|_| ERR)?;
+    Ok(Rect {
+        x: p.x,
+        y: p.y,
+        w: s.width,
+        h: s.height,
+    })
+}
+fn valid(key: &str) -> bool {
+    key.strip_prefix("custom")
+        .is_some_and(|v| !v.is_empty() && v.len() <= 18 && v.bytes().all(|b| b.is_ascii_digit()))
+}
+fn fit(r: Rect, area: Rect, scale: f64) -> Rect {
+    let w = r.w.clamp(((240.0 * scale) as u32).min(area.w), area.w);
+    let h = r.h.clamp(((128.0 * scale) as u32).min(area.h), area.h);
+    Rect {
+        x: r.x
+            .clamp(area.x, area.x.saturating_add((area.w - w) as i32)),
+        y: r.y
+            .clamp(area.y, area.y.saturating_add((area.h - h) as i32)),
+        w,
+        h,
+    }
+}
+fn place(win: &WebviewWindow, saved: Option<Rect>, index: usize) -> Result<Rect> {
+    let monitors = win.available_monitors().map_err(|_| ERR)?;
+    let screen = saved
+        .and_then(|r| {
+            monitors
+                .iter()
+                .find(|m| {
+                    let a = m.work_area();
+                    r.x as i64 - (a.position.x as i64) < a.size.width as i64
+                        && r.x >= a.position.x
+                        && r.y as i64 - (a.position.y as i64) < a.size.height as i64
+                        && r.y >= a.position.y
+                })
+                .cloned()
+        })
+        .or_else(|| win.current_monitor().ok().flatten())
+        .or_else(|| monitors.first().cloned())
+        .ok_or(ERR)?;
+    let a = screen.work_area();
+    let scale = screen.scale_factor();
+    let area = Rect {
+        x: a.position.x,
+        y: a.position.y,
+        w: a.size.width,
+        h: a.size.height,
+    };
+    let gap = (12. * scale) as u32;
+    let w = ((area.w.saturating_sub(gap * 3)) / 2).min((490. * scale) as u32);
+    let h = ((area.h.saturating_sub(gap * 4)) / 3).min((275. * scale) as u32);
+    let slot = index as u32;
+    let dx = gap + ((slot / 3) % 2) * (w + gap) + slot / 6 * gap * 2;
+    let dy = gap + (slot % 3) * (h + gap) + slot / 6 * gap * 2;
+    Ok(fit(
+        saved.unwrap_or(Rect {
+            x: area.x + dx as i32,
+            y: area.y + dy as i32,
+            w,
+            h,
+        }),
+        area,
+        scale,
+    ))
+}
+fn apply(win: &WebviewWindow, r: Rect) -> Result<()> {
+    win.set_position(PhysicalPosition::new(r.x, r.y))
+        .map_err(|_| ERR)?;
+    win.set_size(PhysicalSize::new(r.w, r.h)).map_err(|_| ERR)
+}
+fn watch(win: &WebviewWindow) {
+    let app = win.app_handle().clone();
+    let label = win.label().to_owned();
+    win.on_window_event(move |event| {
+        let Some(w) = app.get_webview_window(&label) else {
+            return;
+        };
+        match event {
+            WindowEvent::Moved(_)
+            | WindowEvent::Resized(_)
+            | WindowEvent::ScaleFactorChanged { .. } => {
+                let _ = w.eval("window.rememberBox?.()");
+            }
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                let _ = w.eval("window.leaveBox?.()");
+            }
+            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+                let paths = paths.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let ids = desktop::inventory()
+                        .map(|c| {
+                            c.items
+                                .into_iter()
+                                .filter(|i| paths.contains(&i.path))
+                                .map(|i| i.id)
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    let _ = w.eval(format!("window.boxDrop?.({},{})", json!(ids), paths.len()));
+                });
+            }
+            _ => {}
+        }
+    });
+}
+#[tauri::command]
+pub async fn box_action(
+    window: WebviewWindow,
+    action: String,
+    key: Option<String>,
+    saved: Option<Rect>,
+) -> Result<Value> {
+    let app = window.app_handle();
+    let main = app.get_webview_window("main").ok_or(ERR)?;
+    let child = window.label().strip_prefix("box-").filter(|k| valid(k));
+    let all = || {
+        app.webview_windows()
+            .into_values()
+            .filter(|w| w.label().starts_with("box-"))
+            .collect::<Vec<_>>()
+    };
+    if let Some(id) = child {
+        match action.as_str() {
+            "id" => return Ok(json!(id)),
+            "drag" => window.start_dragging().map_err(|_| ERR)?,
+            "bounds" => {
+                if window.is_minimized().unwrap_or(true) {
+                    return Err(ERR);
+                }
+                return Ok(json!(geometry(&window)?));
+            }
+            "target" => {
+                let mut point = POINT::default();
+                if unsafe { GetCursorPos(&mut point) } == 0 {
+                    return Err(ERR);
+                }
+                for other in all() {
+                    if !other.is_visible().unwrap_or(false) || other.is_minimized().unwrap_or(true)
+                    {
+                        continue;
+                    }
+                    let r = geometry(&other)?;
+                    if (0..r.w as i64).contains(&(point.x as i64 - r.x as i64))
+                        && (0..r.h as i64).contains(&(point.y as i64 - r.y as i64))
+                    {
+                        return Ok(json!(other.label().trim_start_matches("box-")));
+                    }
+                }
+            }
+            "main" => {
+                main.show().map_err(|_| ERR)?;
+                main.unminimize().map_err(|_| ERR)?;
+                main.set_focus().map_err(|_| ERR)?;
+            }
+            _ => return Err(ERR),
+        }
+        return Ok(Value::Null);
+    }
+    if window.label() != "main" {
+        return Err(ERR);
+    }
+    match action.as_str() {
+        "show" => {
+            let k = key.filter(|k| valid(k)).ok_or(ERR)?;
+            let label = format!("box-{k}");
+            if let Some(w) = app.get_webview_window(&label) {
+                w.unminimize().map_err(|_| ERR)?;
+                w.show().map_err(|_| ERR)?;
+            } else {
+                let n = all().len();
+                if n >= MAX {
+                    return Err("boxLimit");
+                }
+                let rect = place(&main, saved, n)?;
+                let w = WebviewWindowBuilder::new(app, label, WebviewUrl::App("box.html".into()))
+                    .title("FileSort")
+                    .visible(false)
+                    .focused(false)
+                    .shadow(false)
+                    .transparent(true)
+                    .background_color(tauri::webview::Color(0, 0, 0, 0))
+                    .decorations(false)
+                    .skip_taskbar(true)
+                    .always_on_bottom(true)
+                    .resizable(true)
+                    .maximizable(false)
+                    .minimizable(false)
+                    .min_inner_size(240., 128.)
+                    .build()
+                    .map_err(|_| ERR)?;
+                if let Err(e) = apply(&w, rect) {
+                    let _ = w.destroy();
+                    return Err(e);
+                }
+                watch(&w);
+                w.show().map_err(|_| ERR)?;
+            }
+        }
+        "stop" => {
+            let k = key.filter(|k| valid(k)).ok_or(ERR)?;
+            if let Some(w) = app.get_webview_window(&format!("box-{k}")) {
+                w.destroy().map_err(|_| ERR)?
+            }
+            if !all().iter().any(|w| w.label() != format!("box-{k}"))
+                && !main.is_visible().unwrap_or(true)
+            {
+                main.show().map_err(|_| ERR)?
+            }
+        }
+        "hide" if !all().is_empty() => main.hide().map_err(|_| ERR)?,
+        "arrange" => {
+            let mut boxes = all();
+            boxes.sort_by_key(|w| w.label().to_owned());
+            for (n, w) in boxes.iter().enumerate() {
+                apply(w, place(&main, None, n)?)?;
+                w.unminimize().map_err(|_| ERR)?;
+            }
+        }
+        "quit" => {
+            for w in all() {
+                w.destroy().map_err(|_| ERR)?
+            }
+            main.destroy().map_err(|_| ERR)?;
+        }
+        _ => return Err(ERR),
+    }
+    Ok(Value::Null)
+}
+
+fn icon(path: &Path) -> Option<Vec<u8>> {
+    let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut file = SHFILEINFOW::default();
+    let mut info = ICONINFO::default();
+    // Copy the shell's color bitmap. Release all GDI objects, even on failure.
+    let (mut pixels, w, h) = unsafe {
+        if SHGetFileInfoW(
+            path.as_ptr(),
+            0,
+            &mut file,
+            size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_LARGEICON,
+        ) == 0
+        {
+            return None;
+        }
+        let ok = GetIconInfo(file.hIcon, &mut info);
+        DestroyIcon(file.hIcon);
+        if ok == 0 {
+            return None;
+        }
+        let bitmap = info.hbmColor;
+        let mut bm = BITMAP::default();
+        let mut data = None;
+        if !bitmap.is_null()
+            && GetObjectW(
+                bitmap,
+                size_of::<BITMAP>() as i32,
+                (&mut bm as *mut BITMAP).cast(),
+            ) != 0
+            && (1..=256).contains(&bm.bmWidth)
+            && (1..=256).contains(&bm.bmHeight)
+        {
+            let (w, h) = (bm.bmWidth, bm.bmHeight);
+            let mut bi = BITMAPINFO::default();
+            bi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+            bi.bmiHeader.biWidth = w;
+            bi.bmiHeader.biHeight = -h;
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            let mut pixels = vec![0u8; (w * h * 4) as usize];
+            let dc = CreateCompatibleDC(null_mut());
+            if !dc.is_null() {
+                if GetDIBits(
+                    dc,
+                    bitmap,
+                    0,
+                    h as u32,
+                    pixels.as_mut_ptr().cast(),
+                    &mut bi,
+                    DIB_RGB_COLORS,
+                ) == h
+                {
+                    data = Some((pixels, w as u32, h as u32))
+                }
+                DeleteDC(dc);
+            }
+        }
+        for obj in [info.hbmMask, bitmap] {
+            if !obj.is_null() {
+                DeleteObject(obj);
+            }
+        }
+        data?
+    };
+    if pixels.chunks_exact(4).all(|p| p[3] == 0) {
+        return None;
+    }
+    for p in pixels.chunks_exact_mut(4) {
+        p.swap(0, 2)
+    }
+    let mut data = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut data, w, h);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .ok()?
+            .write_image_data(&pixels)
+            .ok()?;
+    }
+    Some(data)
+}
+#[tauri::command]
+pub async fn box_icons(window: WebviewWindow, ids: Vec<String>) -> Result<Vec<(String, Vec<u8>)>> {
+    if !window.label().starts_with("box-") || ids.len() > 64 {
+        return Err(ERR);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let ids: HashSet<_> = ids.into_iter().collect();
+        let cat = desktop::inventory()?;
+        Ok(cat
+            .items
+            .into_iter()
+            .filter(|i| ids.contains(&i.id) && i.state == "available" && i.kind != "webLinks")
+            .filter_map(|i| icon(&i.path).map(|png| (i.id, png)))
+            .collect())
+    })
+    .await
+    .map_err(|_| ERR)?
+}

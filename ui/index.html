@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="desk.css" />
     <script defer src="app.js"></script>
     <script defer src="desk.js"></script>
+    <script defer src="box-hub.js"></script>
   </head>
   <body>
     <aside id="sidebar">
@@ -36,7 +37,7 @@
           <option value="zh">简体中文</option>
           <option value="en">English</option>
         </select>
-        <div class="version"><span>FileSort</span><span>0.3.0</span></div>
+        <div class="version"><span>FileSort</span><span>0.4.0-beta.1</span></div>
       </footer>
     </aside>
     <main>
@@ -69,6 +70,7 @@
             <option value="public" data-t="sharedDesktop"></option>
             <option value="broken" data-t="brokenOnly"></option>
           </select>
+          <button class="plain" id="boxMenu" hidden><i data-icon="monitor"></i><span data-t="boxMenu"></span></button>
           <button class="plain" id="layoutMenu"><i data-icon="layout"></i><span data-t="deskLayout"></span></button>
         </div>
         <p id="deskStatus" role="status"></p>
