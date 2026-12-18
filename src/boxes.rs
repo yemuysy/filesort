@@ -382,10 +382,10 @@ fn icon(item: &desktop::Entry) -> Option<Vec<u8>> {
         }
         data?
     };
-    if pixels.chunks_exact(4).all(|p| p[3] == 0) {
+    if pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
         return None;
     }
-    for p in pixels.chunks_exact_mut(4) {
+    for p in pixels.as_chunks_mut::<4>().0 {
         p.swap(0, 2)
     }
     let mut data = Vec::new();
@@ -450,8 +450,10 @@ unsafe extern "system" fn align_box(
     }
     if msg == WM_MOVING && lp != 0 && GetKeyState(VK_SHIFT as i32) >= 0 {
         let rect = &mut *(lp as *mut RECT);
-        let mut info = MONITORINFO::default();
-        info.cbSize = size_of::<MONITORINFO>() as u32;
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
         if GetMonitorInfoW(MonitorFromRect(rect, MONITOR_DEFAULTTONEAREST), &mut info) != 0 {
             let peers = BOXES.with(|list| list.borrow().clone());
             let others: Vec<_> = peers

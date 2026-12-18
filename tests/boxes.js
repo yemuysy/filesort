@@ -30,6 +30,8 @@ const recycle = {
   external: false,
 };
 let binOpens = 0, binIcons = 0, channel;
+let iconBatch;
+const sampleIcon = Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
 window.__TAURI__ = {
   core: {
     invoke: async (name, m) => {
@@ -38,6 +40,7 @@ window.__TAURI__ = {
       if (name === 'box_action' && m.action === 'target') return target;
       if (name === 'box_drag_watch') return watchResult;
       if (name === 'box_icons') {
+        if (iconBatch) return iconBatch(m.ids);
         if (!m.ids.includes(recycle.id)) return [];
         binIcons++;
         const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
@@ -170,6 +173,49 @@ window.addEventListener('load', async () => {
     if (command(locale ? 'Open containing folder' : '打开所在文件夹')) throw Error('reveal bin');
     command(locale ? 'Remove from box' : '移出格子').click();
     if (sent.at(-1).dest !== null || sent.at(-1).ids[0] !== recycle.id) throw Error('release bin');
+    const next = () => new Promise((resolve) => setTimeout(resolve, 10));
+    const row = { ...fakeRows[0], id: 'sample0' };
+    let replies = [];
+    iconBatch = (ids) => new Promise(resolve => replies.push(() => resolve(ids.map(id => [id, sampleIcon]))));
+    show([row]);
+    show([{ ...row }]);
+    if (replies.length !== 1) throw Error('duplicate icon request');
+    show([]);
+    show([row]);
+    if (replies.length !== 2) throw Error('request after reentry');
+    replies[0]();
+    await next();
+    if (get('grid').querySelector('img')) throw Error('stale icon after reentry');
+    replies[1]();
+    await next();
+    show([row]);
+    if (replies.length !== 2 || !get('grid').querySelector('img')) throw Error('missing cached icon');
+    show([{ ...row, state: 'broken' }]);
+    if (get('grid').querySelector('img')) throw Error('broken icon retained');
+    show([row]);
+    if (replies.length !== 3) throw Error('did not evict unavailable icon');
+    show([{ ...row, stamp: 'changed' }]);
+    replies[2]();
+    await next();
+    if (get('grid').querySelector('img')) throw Error('stale stamp accepted');
+    replies[3]();
+    await next();
+    show([]);
+    let sizes = [];
+    iconBatch = async (ids) => {
+      sizes.push(ids.length);
+      return ids.map(id => [id, sampleIcon]);
+    };
+    const many = Array.from({length: 135}, (_, i) => ({...row, id: 'demo' + i}));
+    show(many);
+    await next();
+    if (String(sizes) !== '64,64,7' || get('grid').querySelectorAll('img').length !== 135)
+      throw Error('bounded icon batches');
+    show([]);
+    show(many.slice(0, 1));
+    await next();
+    if (sizes.length !== 4) throw Error('cache survived move out');
+    iconBatch = null;
     show(fakeRows);
     get('name').dispatchEvent(new Event('dblclick'));
     get('options').querySelector('input').value = 'Demo';

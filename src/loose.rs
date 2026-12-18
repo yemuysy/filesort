@@ -1,6 +1,7 @@
 //! A separate STA owns the loose desktop tiles. Never move the real icons.
 use crate::{
     desktop_lease::{self, Lease},
+    layer_wake::Wake,
     loose_tiles::Tile,
     positions::{self, Id},
 };
@@ -14,7 +15,7 @@ use std::{
     mem::size_of,
     path::Path,
     ptr::null_mut,
-    sync::{mpsc, OnceLock},
+    sync::{mpsc, Arc, OnceLock, Weak},
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager};
@@ -41,7 +42,20 @@ struct Request {
     reply: mpsc::Sender<Result<()>>,
     quit: bool,
 }
-static TX: OnceLock<mpsc::Sender<Request>> = OnceLock::new();
+struct Requests {
+    tx: mpsc::Sender<Request>,
+    wake: Weak<Wake>,
+}
+impl Requests {
+    fn send(&self, request: Request) -> std::result::Result<(), mpsc::SendError<Request>> {
+        self.tx.send(request)?;
+        if let Some(w) = self.wake.upgrade() {
+            w.signal();
+        }
+        Ok(())
+    }
+}
+static TX: OnceLock<Requests> = OnceLock::new();
 fn request(keys: Keys, quit: bool) -> Result<()> {
     let (reply, rx) = mpsc::channel();
     let Some(tx) = TX.get() else {
@@ -78,7 +92,12 @@ pub fn stop() -> Result<()> {
 }
 pub fn setup(app: AppHandle) {
     let (tx, rx) = mpsc::channel();
-    if TX.set(tx).is_err() {
+    let wake = Wake::new().map(Arc::new);
+    let inbox = Requests {
+        tx,
+        wake: wake.as_ref().map(Arc::downgrade).unwrap_or_default(),
+    };
+    if TX.set(inbox).is_err() {
         return;
     }
     std::thread::spawn(move || {
@@ -87,7 +106,7 @@ pub fn setup(app: AppHandle) {
             if CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_err() {
                 return;
             }
-            run(&app, rx, recovered);
+            run(&app, rx, recovered, wake.as_deref());
             CoUninitialize();
         }
     });
@@ -474,7 +493,8 @@ fn report(app: &AppHandle, reason: &str) {
         ));
     }
 }
-fn run(app: &AppHandle, rx: mpsc::Receiver<Request>, mut recovered: bool) {
+fn run(app: &AppHandle, rx: mpsc::Receiver<Request>, mut recovered: bool, wake: Option<&Wake>) {
+    const RECONCILE: Duration = Duration::from_secs(4);
     let mut state = Layer::new();
     let mut last = Instant::now();
     loop {
@@ -524,7 +544,7 @@ fn run(app: &AppHandle, rx: mpsc::Receiver<Request>, mut recovered: bool) {
             }
             last = Instant::now();
         } else {
-            if last.elapsed() >= Duration::from_secs(4) {
+            if last.elapsed() >= RECONCILE {
                 if state.sync(app, state.keys.clone()).is_err() {
                     state.release();
                     let _ = positions::enable(false);
@@ -532,8 +552,16 @@ fn run(app: &AppHandle, rx: mpsc::Receiver<Request>, mut recovered: bool) {
                 }
                 last = Instant::now();
             }
-            unsafe {
-                MsgWaitForMultipleObjects(0, std::ptr::null(), 0, 45, QS_ALLINPUT);
+            if state.lease.is_none() {
+                continue;
+            }
+            if let Some(signal) = wake {
+                signal.wait(RECONCILE.saturating_sub(last.elapsed()));
+            } else {
+                // Resource exhaustion: retain the old message pump.
+                unsafe {
+                    MsgWaitForMultipleObjects(0, std::ptr::null(), 0, 45, QS_ALLINPUT);
+                }
             }
         }
     }

@@ -9,6 +9,8 @@ use std::{
 
 #[cfg(windows)]
 pub mod recycle;
+#[cfg(windows)]
+mod virtual_link;
 
 #[derive(Serialize, Debug)]
 pub struct Entry {
@@ -119,7 +121,11 @@ fn entry(path: PathBuf, public: bool) -> Result<Option<Entry>> {
             state = "unchecked"
         }
     }
-    let stamp = digest(&format!("{}:{:?}:{kind}", meta.len(), meta.modified().ok()));
+    let stamp = digest(&format!(
+        "{}:{:?}:{kind}:{state}",
+        meta.len(),
+        meta.modified().ok()
+    ));
     Ok(Some(Entry {
         id,
         name,
@@ -288,7 +294,16 @@ mod win {
             {
                 return "unchecked";
             }
-            let n = buf.iter().position(|v| *v == 0).unwrap_or(0);
+            let Some(n) = buf.iter().position(|v| *v == 0) else {
+                return "unchecked";
+            };
+            if n == 0 {
+                return if super::virtual_link::verified(&shell) {
+                    "available"
+                } else {
+                    "unchecked"
+                };
+            }
             let Ok(s) = String::from_utf16(&buf[..n]) else {
                 return "unchecked";
             };
@@ -400,14 +415,20 @@ fn local_shortcut_state_and_reveal() {
         file.Save(&HSTRING::from(path.as_os_str()), true).unwrap();
     }
     assert_eq!(win::shortcut(&path), "available");
+    let old = entry(path.clone(), false).unwrap().unwrap();
     fs::remove_file(target).unwrap();
     let item = entry(path.clone(), false).unwrap().unwrap();
     assert_eq!(item.state, "broken");
+    assert_eq!(old.id, item.id);
+    assert_ne!(old.stamp, item.stamp);
     let cat = Catalog {
         items: vec![item],
         skipped: 0,
     };
     let item = &cat.items[0];
+    for reveal in [true, false] {
+        assert_eq!(cat.resolve(&old.id, &old.stamp, reveal), Err("deskChanged"));
+    }
     assert_eq!(cat.resolve(&item.id, &item.stamp, false), Err("broken"));
     assert_eq!(cat.resolve(&item.id, &item.stamp, true), Ok(path.as_path()));
 }

@@ -36,6 +36,7 @@ jobs:
           git rev-parse HEAD
           node scripts/check.cjs
           node tests/messages.cjs
+          if test -f tests/idle.cjs; then node tests/idle.cjs; fi
           if test -f tests/scheduler.cjs; then node tests/scheduler.cjs; fi
           for x in ui/*.js; do node --check "$x"; done
       - name: Test on Intel and compile for Apple silicon / Intel 测试与 ARM64 交叉编译

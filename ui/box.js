@@ -11,7 +11,8 @@
   const panel = $('panel'),
     opts = $('options'),
     grid = $('grid'),
-    cache = new Map();
+    cache = new Map(),
+    pendingIcons = new Map();
   let rows = [],
     choices = [],
     binOwner,
@@ -189,26 +190,53 @@
     img.src = url;
     b.firstElementChild.replaceWith(img);
   }
-  async function icons() {
-    const todo = rows
-      .filter((i) => !cache.has(i.id + i.stamp) && i.state === 'available')
-      .slice(0, 64);
-    if (!todo.length) return;
-    const generation = revision;
-    const refs = new Map(todo.map((i) => [i.id, i.stamp]));
-    try {
-      const files = await invoke('box_icons', { ids: todo.map((i) => i.id) });
-      if (generation !== revision) return;
-      for (const [id, data] of files) {
-        if (!refs.has(id)) continue;
-        const url =
-          'data:image/png;base64,' +
-          btoa(Array.from(new Uint8Array(data), (v) => String.fromCharCode(v)).join(''));
-        cache.set(id + refs.get(id), url);
-        const b = grid.querySelector('[data-id="' + id + '"]');
-        if (b && b.dataset.stamp === refs.get(id)) setIcon(b, url);
+  // A slot belongs to a particular membership and stamp. Moving an item out
+  // and back in must not let an old Shell reply populate the new slot.
+  function releaseIcons(refreshBin) {
+    const live = new Map(rows.filter((i) => i.state === 'available').map((i) => [i.id, i]));
+    for (const map of [cache, pendingIcons]) {
+      for (const [id, slot] of map) {
+        const item = live.get(id);
+        if (!item || item.stamp !== slot.stamp || (refreshBin && item.kind === 'recycleBin')) {
+          map.delete(id);
+        }
       }
-    } catch {} // Initials remain available if the shell has no icon.
+    }
+  }
+  async function icons() {
+    const currentRows = rows;
+    const todo = rows.filter((i) =>
+      i.state === 'available' && !cache.has(i.id) && !pendingIcons.has(i.id));
+    for (let start = 0; start < todo.length; start += 64) {
+      const batch = todo.slice(start, start + 64);
+      if (currentRows !== rows) return;
+      const requests = new Map();
+      for (const i of batch) {
+        if (cache.has(i.id) || pendingIcons.has(i.id)) continue;
+        const slot = { stamp: i.stamp };
+        pendingIcons.set(i.id, slot);
+        requests.set(i.id, slot);
+      }
+      if (!requests.size) continue;
+      try {
+        const files = await invoke('box_icons', { ids: [...requests.keys()] });
+        for (const [id, data] of files) {
+          const slot = requests.get(id);
+          if (!slot || pendingIcons.get(id) !== slot) continue;
+          const b = grid.querySelector('[data-id="' + id + '"]');
+          if (!b || b.dataset.stamp !== slot.stamp) continue;
+          const url = 'data:image/png;base64,' +
+            btoa(Array.from(new Uint8Array(data), (v) => String.fromCharCode(v)).join(''));
+          cache.set(id, { stamp: slot.stamp, url });
+          setIcon(b, url);
+        }
+      } catch {} // Keep initials when the shell has no icon.
+      finally {
+        for (const [id, slot] of requests) {
+          if (pendingIcons.get(id) === slot) pendingIcons.delete(id);
+        }
+      }
+    }
   }
   function tile(i, n) {
     const b = document.createElement('button'),
@@ -230,7 +258,7 @@
         t(bin ? 'systemItem' : i.external ? 'boxLocal' : i.public ? 'sharedDesktop' : 'mine') +
         (i.state === 'available' ? '' : ' · ' + t(i.state)),
     );
-    if (cache.has(i.id + i.stamp)) setIcon(b, cache.get(i.id + i.stamp));
+    if (cache.has(i.id)) setIcon(b, cache.get(i.id).url);
     b.ondblclick = () => {
       if (!suppress) open(i);
     };
@@ -355,10 +383,8 @@
     choices = data.choices;
     binOwner = data.binOwner;
     // The shell can change the full/empty icon without changing the item's ID or stamp.
-    if (revision !== data.revision) {
-      revision = data.revision;
-      for (const i of rows) if (i.kind === 'recycleBin') cache.delete(i.id + i.stamp);
-    }
+    releaseIcons(revision !== data.revision);
+    revision = data.revision;
     document.documentElement.lang = lang ? 'en' : 'zh-CN';
     document.title = $('name').textContent = data.group.name;
     $('name').title = t('boxHint');

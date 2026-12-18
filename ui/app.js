@@ -87,11 +87,13 @@ function focusView(next, category = '') {
   $('scroll').scrollTop = 0;
 }
 function discard() {
+  clearPreviewTimer();
   plan = null;
   chosen.clear();
   focusView('organize');
 }
 function draw() {
+  armPreview();
   const hist = view === 'history',
     start = setup(),
     rows = plan?.rows || [];
@@ -180,6 +182,7 @@ function tick(txt) {
   return c;
 }
 function list() {
+  armPreview();
   const hist = view === 'history',
     dup = view === 'duplicates',
     q = $('search').value.trim().toLowerCase();
@@ -229,6 +232,7 @@ function list() {
     head.append(th);
     for (const k of ['from', 'to', 'size', 'status']) head.append(el('th', t(k)));
     function update() {
+      armPreview();
       const n = ids.filter((i) => chosen.has(i)).length;
       select.disabled = !ids.length;
       select.indeterminate = n > 0 && n < ids.length;
@@ -406,28 +410,55 @@ function navigate(next, category) {
   focusView(next, category);
   draw();
 }
-let nextPreview=0
-function stopPreview(){
- $('schedule').value='off'
- nextPreview=0
+let nextPreview = 0;
+let previewTimer = null;
+function clearPreviewTimer() {
+  clearTimeout(previewTimer);
+  previewTimer = null;
 }
-$('pauseAuto').onclick=()=>{stopPreview();draw()}
-async function scheduledPreview(){
- const mode=$('schedule').value
- if(!plan||mode==='off'||busy||chosen.size||view!=='organize'||tab!=='all'||group||$('search').value||document.querySelector('dialog[open]')||Date.now()<nextPreview)return
- await scan(true)
+function stopPreview() {
+  clearPreviewTimer();
+  $('schedule').value = 'off';
+  nextPreview = 0;
 }
-setInterval(scheduledPreview,5000)
-function scan(auto=false) {
+function previewReady() {
+  return plan && ['watch', 'timer'].includes($('schedule').value) && !busy &&
+    !chosen.size && view === 'organize' && tab === 'all' && !group &&
+    !$('search').value && !document.querySelector('dialog[open]');
+}
+// Keep one deadline. State changes re-arm it without a background polling loop.
+function armPreview() {
+  clearPreviewTimer();
+  if (previewReady()) {
+    previewTimer = setTimeout(scheduledPreview, Math.max(0, nextPreview - Date.now()));
+  }
+}
+$('pauseAuto').onclick = () => { stopPreview(); draw(); };
+$('schedule').onchange = () => {
+  nextPreview = Date.now() + ($('schedule').value === 'watch' ? 60000 : 300000);
+  draw();
+};
+document.addEventListener('close', armPreview, true);
+async function scheduledPreview() {
+  clearPreviewTimer();
+  if (!previewReady()) return;
+  if (Date.now() < nextPreview) return armPreview();
+  await scan(true);
+}
+function scan(auto = false) {
   return run('scanning', async () => {
-    const mode=$('schedule').value
-    const rule=$('rule').value==='custom'?'custom:'+$('mapping').value:$('rule').value
-    if(!auto)discard()
-    try{
-      const fresh=await invoke('preview',{rule,recursive:$('recursive').checked})
-      if(!auto||mode!=='watch'||JSON.stringify(fresh)!==JSON.stringify(plan))plan=fresh
-      nextPreview=Date.now()+(mode==='watch'?60000:300000)
-    }catch(e){stopPreview();discard();throw e}
+    const mode = $('schedule').value;
+    const rule = $('rule').value === 'custom' ? 'custom:' + $('mapping').value : $('rule').value;
+    if (!auto) discard();
+    try {
+      // The result is already a complete snapshot. Avoid two full JSON copies.
+      plan = await invoke('preview', { rule, recursive: $('recursive').checked });
+      nextPreview = Date.now() + (mode === 'watch' ? 60000 : 300000);
+    } catch (e) {
+      stopPreview();
+      discard();
+      throw e;
+    }
   });
 }
 for (const id of ['organize', 'history', 'duplicates', 'desktop']) $(id).onclick = () => navigate(id);

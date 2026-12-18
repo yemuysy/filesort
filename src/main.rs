@@ -10,6 +10,8 @@ mod drop_target;
 #[cfg(windows)]
 mod integration;
 #[cfg(windows)]
+mod layer_wake;
+#[cfg(windows)]
 mod loose;
 #[cfg(windows)]
 mod loose_tiles;
