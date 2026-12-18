@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · English · MIT
 
-A local Rust and Tauri desktop utility for reviewing downloads, screenshots and exported chat attachments. No account, background watcher or automatic cleanup. Use the sidebar to switch languages. FileSort remembers the choice and follows the system appearance.
+A local Rust and Tauri desktop utility for reviewing downloads, screenshots and exported chat attachments. Optional previews work while the app is open. Moving files always requires confirmation. Use the sidebar to switch languages. FileSort remembers the choice and follows the system appearance.
 
 <!-- gallery -->
 
@@ -19,6 +19,8 @@ App interface shown with sample data.
 ![Review original paths before undoing moves](docs/screenshots/en/detail.png)
 
 <!-- /gallery -->
+
+Choose **Custom extensions** and enter pdf,txt=Notes; jpg,png=Photos to map supported file extensions to single-level folders. Unmatched files are skipped. Optional polling rescans each minute for changes or refreshes every five minutes after the first preview. Scans rehash files. Use small folders. Filters, selection and open dialogs suspend polling. Stop it above the preview. It resets on restart.
 
 ## Organize a folder
 

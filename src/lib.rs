@@ -231,6 +231,42 @@ fn metadata(p: &Path) -> Result<Metadata> {
 fn vacant(p: &Path) -> bool {
     matches!(p.symlink_metadata(),Err(e) if e.kind()==std::io::ErrorKind::NotFound)
 }
+fn custom_rules(input: &str) -> Result<HashMap<String, String>> {
+    let mut mapping = HashMap::new();
+    if input.len() > 2048 {
+        return Err("ruleError");
+    }
+    for part in input.split(';') {
+        let Some((keys, target)) = part.trim().split_once('=') else {
+            return Err("ruleError");
+        };
+        let target = target.trim();
+        let upper = target.to_ascii_uppercase();
+        if target.is_empty()
+            || target.chars().count() > 48
+            || protected(Path::new(target))
+            || !target
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' '))
+            || matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || upper.starts_with("COM") && upper[3..].chars().all(char::is_numeric)
+            || upper.starts_with("LPT") && upper[3..].chars().all(char::is_numeric)
+        {
+            return Err("ruleError");
+        }
+        for key in keys.split(',') {
+            let key = key.trim().to_ascii_lowercase();
+            if key.is_empty()
+                || key.len() > 16
+                || !key.bytes().all(|c| c.is_ascii_alphanumeric())
+                || mapping.insert(key, target.to_owned()).is_some()
+            {
+                return Err("ruleError");
+            }
+        }
+    }
+    Ok(mapping)
+}
 pub fn scan(
     source: &Path,
     target: &Path,
@@ -239,6 +275,7 @@ pub fn scan(
     cancel: &AtomicBool,
     progress: impl Fn(usize, usize),
 ) -> Result<Plan> {
+    let custom = rule.strip_prefix("custom:").map(custom_rules).transpose()?;
     let source = root(source)?;
     let target = root(target)?;
     if source == target || source.starts_with(&target) {
@@ -314,6 +351,17 @@ pub fn scan(
                 plan.skipped += 1;
                 continue;
             };
+            if custom.as_ref().is_some_and(|m| {
+                !m.contains_key(
+                    &p.extension()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_ascii_lowercase(),
+                )
+            }) {
+                plan.skipped += 1;
+                continue;
+            }
             if candidates.len() >= LIMIT {
                 return Err("limit");
             }
@@ -349,11 +397,23 @@ pub fn scan(
             continue;
         };
         let month = DateTime::<Local>::from(changed).format("%Y-%m").to_string();
-        let sub = match rule {
-            "type" => PathBuf::from(group),
-            "month" => PathBuf::from(month),
-            "both" => PathBuf::from(group).join(month),
-            _ => return Err("invalid"),
+        let sub = if let Some(ref m) = custom {
+            PathBuf::from(
+                m.get(
+                    &p.extension()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_ascii_lowercase(),
+                )
+                .ok_or("ruleError")?,
+            )
+        } else {
+            match rule {
+                "type" => PathBuf::from(group),
+                "month" => PathBuf::from(month),
+                "both" => PathBuf::from(group).join(month),
+                _ => return Err("invalid"),
+            }
         };
         let to = sub.join(p.file_name().ok_or("invalid")?);
         let name = to.to_string_lossy().to_lowercase();
@@ -652,6 +712,38 @@ mod tests {
     }
     fn plan(a: &Path, b: &Path) -> Plan {
         scan(a, b, true, "type", RUN, |_, _| {}).unwrap()
+    }
+    #[test]
+    fn custom_preview() {
+        let (_d, a, b, j) = fixture();
+        fs::write(a.join("A.PDF"), "test").unwrap();
+        fs::write(a.join("B.jpg"), "other").unwrap();
+        let p = scan(
+            &a,
+            &b,
+            false,
+            "custom:pdf,txt=资料;png=Photos",
+            RUN,
+            |_, _| {},
+        )
+        .unwrap();
+        assert_eq!(p.rows.len(), 1);
+        assert_eq!(p.rows[0].to, Path::new("资料/A.PDF"));
+        assert!(a.join("A.PDF").exists() && !b.join("资料").exists());
+        assert_eq!(apply(&j, &p, &[0], RUN, |_, _| {}).unwrap().moved, 1);
+        assert!(b.join("资料/A.PDF").is_file() && a.join("B.jpg").is_file());
+        for bad in [
+            "pdf=../outside",
+            "pdf=CON",
+            "pdf=bad/path",
+            "pdf=AppData",
+            "pdf=C:",
+            "pdf=ok;PDF=other",
+            "pdf=",
+            "",
+        ] {
+            assert!(custom_rules(bad).is_err(), "{bad}");
+        }
     }
     #[test]
     fn preview_and_undo() {

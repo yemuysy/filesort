@@ -105,6 +105,12 @@ window.addEventListener('load', async () => {
     );
     await click('action');
     check(get('rows').children.length === 9, 'preview');
+    get('schedule').value='watch'
+    nextPreview=0
+    await scheduledPreview()
+    check(moves===0&&!get('pauseAuto').hidden,'preview without moves')
+    await click('pauseAuto')
+    check(get('schedule').value==='off','pause')
     await click('duplicates');
     check(get('rows').children.length === 2, 'duplicates');
     await click('organize');

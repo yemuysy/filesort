@@ -1,4 +1,8 @@
 const messages = {
+ byCustom:['自定义扩展名','Custom extensions'],mapping:['扩展名 = 文件夹','Extensions = folder'],
+ schedule:['自动预览','Auto preview'],off:['关闭','Off'],watch:['每分钟检查目录变化','Watch folder every minute'],timer:['每 5 分钟刷新','Refresh every 5 minutes'],
+ pauseAuto:['停止自动预览','Stop auto preview'],watchHint:['仅处理匹配的已支持格式。每组用分号隔开。','Supported matches only. Separate mappings with semicolons.'],
+ ruleError:['请使用 pdf,txt=资料; jpg=相片 格式。目录限单层，扩展名不可重复。','Use pdf,txt=Notes; jpg=Photos. Use one folder level and unique extensions.'],
   library: ['资料库', 'Library'],
   organize: ['文件归档', 'Organize files'],
   duplicates: ['重复文件', 'Duplicates'],

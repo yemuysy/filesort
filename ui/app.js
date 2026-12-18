@@ -133,6 +133,12 @@ function draw() {
       (rule === 'type' ? '' : month + '/') +
       'Report.pdf',
   );
+  const custom=rule==='custom'
+  $('customField').hidden=!custom
+  if(custom)say('example',t('watchHint'))
+  const mode=$('schedule').value
+  $('pauseAuto').hidden=start||hist||mode==='off'
+  say('pauseAuto',t(mode)+'  ·  '+t('pauseAuto'))
   if (start) return;
   label($('search'), ($('search').placeholder = t(hist ? 'searchHistory' : 'search')));
   $('paths').hidden = hist;
@@ -313,6 +319,7 @@ function review(p, id) {
     () =>
       run(id ? 'reverting' : 'moving', async () => {
         discard();
+        stopPreview();
         const report = await invoke(id ? 'undo' : 'apply', id ? { id } : { ids });
         let updated = false;
         try {
@@ -378,10 +385,28 @@ function navigate(next, category) {
   focusView(next, category);
   draw();
 }
-function scan() {
+let nextPreview=0
+function stopPreview(){
+ $('schedule').value='off'
+ nextPreview=0
+}
+$('pauseAuto').onclick=()=>{stopPreview();draw()}
+async function scheduledPreview(){
+ const mode=$('schedule').value
+ if(!plan||mode==='off'||busy||chosen.size||view!=='organize'||tab!=='all'||group||$('search').value||document.querySelector('dialog[open]')||Date.now()<nextPreview)return
+ await scan(true)
+}
+setInterval(scheduledPreview,5000)
+function scan(auto=false) {
   return run('scanning', async () => {
-    discard();
-    plan = await invoke('preview', { rule: $('rule').value, recursive: $('recursive').checked });
+    const mode=$('schedule').value
+    const rule=$('rule').value==='custom'?'custom:'+$('mapping').value:$('rule').value
+    if(!auto)discard()
+    try{
+      const fresh=await invoke('preview',{rule,recursive:$('recursive').checked})
+      if(!auto||mode!=='watch'||JSON.stringify(fresh)!==JSON.stringify(plan))plan=fresh
+      nextPreview=Date.now()+(mode==='watch'?60000:300000)
+    }catch(e){stopPreview();discard();throw e}
   });
 }
 for (const id of ['organize', 'history', 'duplicates']) $(id).onclick = () => navigate(id);
@@ -424,7 +449,7 @@ $('side').onclick = () => {
   label($('side'), t($('sidebar').hidden ? 'show' : 'hide'));
 };
 document.addEventListener('keydown', (e) => {
-  if (busy || $('review').open || !(e.ctrlKey || e.metaKey)) return;
+  if (busy || document.querySelector('dialog[open]') || !(e.ctrlKey || e.metaKey)) return;
   const key = e.key.toLowerCase();
   if (['b', 'f', 'r'].includes(key)) e.preventDefault();
   if (key === 'b') $('side').click();
