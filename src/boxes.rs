@@ -116,20 +116,14 @@ fn watch(win: &WebviewWindow) {
                 api.prevent_close();
                 let _ = w.eval("window.leaveBox?.()");
             }
+            WindowEvent::DragDrop(DragDropEvent::Enter { .. }) => {
+                let _ = w.eval("window.dragHint?.(true)");
+            }
+            WindowEvent::DragDrop(DragDropEvent::Leave) => {
+                let _ = w.eval("window.dragHint?.(false)");
+            }
             WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
-                let paths = paths.clone();
-                tauri::async_runtime::spawn_blocking(move || {
-                    let ids = desktop::inventory()
-                        .map(|c| {
-                            c.items
-                                .into_iter()
-                                .filter(|i| paths.contains(&i.path))
-                                .map(|i| i.id)
-                                .collect::<Vec<_>>()
-                        })
-                        .unwrap_or_default();
-                    let _ = w.eval(format!("window.boxDrop?.({},{})", json!(ids), paths.len()));
-                });
+                crate::drop_target::accept(w, paths.clone())
             }
             _ => {}
         }
@@ -192,6 +186,30 @@ pub async fn box_action(
         return Err(ERR);
     }
     match action.as_str() {
+        "cursor" => {
+            let mut pt = POINT::default();
+            if unsafe { GetCursorPos(&mut pt) } == 0 {
+                return Err(ERR);
+            }
+            let scale = main
+                .monitor_from_point(pt.x as f64, pt.y as f64)
+                .ok()
+                .flatten()
+                .map(|m| m.scale_factor())
+                .unwrap_or(1.);
+            let r = Rect {
+                x: pt.x,
+                y: pt.y,
+                w: (420. * scale) as u32,
+                h: (240. * scale) as u32,
+            };
+            return Ok(json!(place(&main, Some(r), 0)?));
+        }
+        "reveal" => {
+            main.show().map_err(|_| ERR)?;
+            main.unminimize().map_err(|_| ERR)?;
+            main.set_focus().map_err(|_| ERR)?;
+        }
         "show" => {
             let k = key.filter(|k| valid(k)).ok_or(ERR)?;
             let label = format!("box-{k}");
@@ -206,6 +224,7 @@ pub async fn box_action(
                 let rect = place(&main, saved, n)?;
                 let w = WebviewWindowBuilder::new(app, label, WebviewUrl::App("box.html".into()))
                     .title("FileSort")
+                    .drag_and_drop(false)
                     .visible(false)
                     .focused(false)
                     .shadow(false)
@@ -235,6 +254,7 @@ pub async fn box_action(
                 w.destroy().map_err(|_| ERR)?
             }
             if !all().iter().any(|w| w.label() != format!("box-{k}"))
+                && !crate::tray::active()
                 && !main.is_visible().unwrap_or(true)
             {
                 main.show().map_err(|_| ERR)?
@@ -250,6 +270,7 @@ pub async fn box_action(
             }
         }
         "quit" => {
+            crate::positions::restore()?;
             for w in all() {
                 w.destroy().map_err(|_| ERR)?
             }
@@ -384,6 +405,9 @@ unsafe extern "system" fn align_box(
     id: usize,
     _: usize,
 ) -> isize {
+    if msg == WM_DESTROY {
+        crate::drop_target::remove(hwnd as usize);
+    }
     if msg == WM_NCDESTROY {
         BOXES.with(|list| list.borrow_mut().retain(|&h| h != hwnd));
         RemoveWindowSubclass(hwnd, Some(align_box), id);
@@ -423,10 +447,12 @@ unsafe extern "system" fn align_box(
 fn attach(w: &WebviewWindow) -> Result<()> {
     let handle = w.hwnd().map_err(|_| ERR)?.0 as usize;
     let (tx, rx) = std::sync::mpsc::channel();
+    let window = w.clone();
     w.run_on_main_thread(move || unsafe {
         let h = handle as HWND;
         let ok = SetWindowSubclass(h, Some(align_box), 1, 0) != 0;
         if ok {
+            crate::drop_target::install(handle, window);
             BOXES.with(|l| l.borrow_mut().push(h))
         }
         let _ = tx.send(ok);

@@ -11,7 +11,7 @@ window.boxHub = (() => {
   const call = (action, key, saved) => invoke('box_action', { action, key, saved });
   const signal = (key, error) => hub.postMessage({ key, error });
   function error(e) {
-    const code = e === 'boxLimit' ? e : 'boxError';
+    const code = ['boxLimit', 'boxPositionFailed'].includes(e) ? e : 'boxError';
     desk.notify(code);
     if (modal.open) say('deskAlert', t(code));
   }
@@ -42,7 +42,26 @@ window.boxHub = (() => {
       choices: groups.map(({ name, key }) => ({ name, key })),
     });
   }
-  async function show(key, save = true) {
+  let lastIcons = '',
+    collectQueue = Promise.resolve();
+  function collect(force = false) {
+    const ids = desk
+      .snapshot()
+      .filter((g) => opened.has(g.key))
+      .flatMap((g) => g.ids)
+      .sort();
+    const next = JSON.stringify(ids);
+    if (!force && lastIcons === next) return;
+    lastIcons = next;
+    collectQueue = collectQueue
+      .then(() => invoke('box_collect', { ids }))
+      .catch(() => {
+        lastIcons = '';
+        error('boxPositionFailed');
+        for (const key of opened) signal(key, 'boxPositionFailed');
+      });
+  }
+  async function show(key, save = true, position = null) {
     if (pending.has(key) || !desk.snapshot().some((g) => g.key === key)) return;
     pending.add(key);
     try {
@@ -50,9 +69,10 @@ window.boxHub = (() => {
       try {
         saved = JSON.parse(localStorage.getItem('boxPos.' + key));
       } catch {}
-      await call('show', key, saved);
+      await call('show', key, position || saved);
       opened.add(key);
       if (save) record();
+      collect();
       publish(key);
       if (!desk.snapshot().some((g) => g.key === key)) await stop(key);
     } catch (e) {
@@ -66,6 +86,7 @@ window.boxHub = (() => {
     try {
       await call('stop', key);
       opened.delete(key);
+      collect();
       record();
     } catch (e) {
       error(e);
@@ -73,6 +94,7 @@ window.boxHub = (() => {
   }
   function sync() {
     if (!enabled || !opened.size) return;
+    collect();
     const keys = new Set(desk.snapshot().map((g) => g.key));
     for (const k of opened)
       if (!keys.has(k)) stop(k);
@@ -90,6 +112,8 @@ window.boxHub = (() => {
       if (!token.isConnected) return;
       token.replaceChildren();
       for (const [action, title, explain] of [
+        ['background', 'boxKeep', 'boxKeepInfo'],
+        ['collect', 'boxCollect', 'boxCollectInfo'],
         ['login', 'boxStart', 'boxLoginInfo'],
         ['menu', 'boxContext', 'boxContextInfo'],
       ]) {
@@ -115,12 +139,15 @@ window.boxHub = (() => {
             const next = await read(action, on);
             if (next[action] !== on) throw 'boxSettingFailed';
             update(next);
+            if (action === 'collect') collect(true);
           } catch (e) {
             field.checked = !on;
             report(e);
           } finally {
             token.inert = false;
-            token.querySelectorAll('input')[action === 'login' ? 0 : 1]?.focus();
+            token
+              .querySelectorAll('input')
+              [['background', 'collect', 'login', 'menu'].indexOf(action)]?.focus();
           }
         };
       }
@@ -134,24 +161,18 @@ window.boxHub = (() => {
   function menu() {
     desk.dialog(t('boxPreview'), null, null, t('boxHint'));
     const actions = el('div', undefined, 'deskCommands');
-    actions.append(desk.btn('boxCreate', () => desk.edit(null, true), 'primary'));
+    actions.append(
+      desk.btn(
+        'boxCreate',
+        () => {
+          modal.close();
+          window.createFileSortBox();
+        },
+        'primary',
+      ),
+    );
+    actions.append(desk.btn('deskLayout', () => desk.layouts()));
     actions.append(desk.btn('boxSystemOptions', settings));
-    if (!desk.snapshot().length)
-      actions.append(
-        desk.btn('boxTemplate', () => {
-          desk.dialog(
-            t('boxTemplate'),
-            'boxCreate',
-            () => {
-              const keys = desk.starter();
-              (async () => {
-                for (const key of keys) await show(key);
-              })();
-            },
-            t('boxTemplateHint'),
-          );
-        }),
-      );
     if (previous().some((k) => !opened.has(k)))
       actions.append(
         desk.btn('boxReopen', async () => {
@@ -191,7 +212,11 @@ window.boxHub = (() => {
       list.append(buttons);
     } else if (!grid.childElementCount) list.append(el('p', t('boxEmptyHint')));
   }
-  hub.onmessage = async ({ data: m }) => {
+  let queue = Promise.resolve();
+  hub.onmessage = ({ data }) => {
+    queue = queue.then(() => receive(data)).catch(error);
+  };
+  async function receive(m) {
     if (
       !enabled ||
       !m ||
@@ -209,20 +234,36 @@ window.boxHub = (() => {
         await stop(key);
         return;
       }
-      if (busy || document.querySelector('dialog[open]')) {
+      if (m.action === 'rename') {
+        if (!desk.rename(key, m.name)) signal(key, 'deskGroupInvalid');
+        else sync();
+        return;
+      }
+      if (m.action === 'new') {
+        window.createFileSortBox();
+        return;
+      }
+      if (['drop', 'names'].includes(m.action)) {
+        for (let n = 0; busy && n < 40; n++) await new Promise((r) => setTimeout(r, 50));
+      }
+      if (
+        busy ||
+        (document.querySelector('dialog[open]') &&
+          !['drop', 'transfer', 'names'].includes(m.action))
+      ) {
         signal(key, 'boxBusy');
         return;
       }
-      if (m.action === 'main' || m.action === 'new') {
+      if (m.action === 'main') {
         if (view !== 'desktop') await navigate('desktop');
-        if (m.action === 'new') desk.edit(null, true);
+
         return;
       }
       if (m.action === 'quit') {
-        await call('quit');
+        await window.quitFileSort();
         return;
       }
-      if (m.action === 'refresh' || m.action === 'drop') {
+      if (['refresh', 'drop', 'names'].includes(m.action)) {
         await desk.refresh();
         if (errorMessage()) {
           signal(key, 'deskUnavailable');
@@ -233,51 +274,98 @@ window.boxHub = (() => {
           return;
         }
       }
-      if (m.action === 'picker') {
-        hub.postMessage({ key, type: 'picker', items: desk.inventory() });
-        return;
+      if (m.action === 'names') {
+        const ids = [];
+        for (const name of m.names) {
+          const matches = desk
+            .inventory()
+            .filter((i) =>
+              [i.name, i.name.replace(/\.lnk$/i, '')].some(
+                (s) => s.toLowerCase() === name.toLowerCase(),
+              ),
+            );
+          if (matches.length !== 1) {
+            signal(key, 'boxOnly');
+            return;
+          }
+          ids.push(matches[0].id);
+        }
+        m.action = 'drop';
+        m.ids = ids;
       }
       if (['drop', 'transfer'].includes(m.action)) {
         const dest = m.action === 'drop' ? key : m.dest;
         if (!Array.isArray(m.ids) || !desk.transfer(m.ids, dest, m.before)) signal(key, 'boxOnly');
-        else if (view !== 'desktop') sync();
+        else {
+          if (view !== 'desktop') sync();
+          if (m.action === 'drop') hub.postMessage({ key, added: m.ids.length });
+        }
       }
     } catch {
       signal(key, 'boxError');
     }
-  };
+  }
   function errorMessage() {
     return !$('notice').hidden;
   }
   $('boxMenu').onclick = menu;
+  $('boxPrefs').onclick = settings;
+  async function exposeFailure(e) {
+    await call('reveal').catch(() => {});
+    error(e);
+  }
   async function start(mode) {
     if (mode === 'normal') return;
     if (mode === 'restore' && !previous().length) {
       await call('quit');
       return;
     }
+    const position = mode === 'new' ? await call('cursor') : null;
+    while (busy) await new Promise((r) => setTimeout(r, 50));
     if (view !== 'desktop') await navigate('desktop');
-    while (busy) await new Promise((r) => setTimeout(r, 45));
-    if (mode === 'restore') {
+    if (mode === 'restore' || mode === 'reopen') {
       for (const key of previous()) await show(key, false);
-      if (!opened.size) await call('quit');
+      if (!opened.size) await call(mode === 'restore' ? 'quit' : 'reveal');
     } else if (mode === 'new') {
-      if (document.querySelector('dialog[open]')) return;
-      desk.edit(null, true);
+      if (opened.size >= 12) throw 'boxLimit';
+      const key = desk.emptyBox();
+      if (!key) throw 'boxError';
+      await show(key, true, position);
+      if (!opened.has(key)) throw 'boxError';
     }
   }
   invoke('release_info', { check: false })
-    .then((info) => {
+    .then(async (info) => {
       enabled = !!info.windows;
-      $('boxMenu').hidden = !enabled;
-      if (enabled) {
-        window.createFileSortBox = () => start('new').catch(error);
-        invoke('box_mode')
-          .then((mode) => start(window.pendingFileSortBox ? 'new' : mode))
-          .catch(error);
-      }
+      $('boxMenu').hidden = $('boxPrefs').hidden = !enabled;
+      if (!enabled) return;
+      if (view === 'desktop') desk.render();
+      window.createFileSortBox = () => start('new').catch(exposeFailure);
+      window.restoreFileSortBoxes = () => start('reopen').catch(exposeFailure);
+      window.fileSortPreferences = () => {
+        if (!document.querySelector('dialog[open]')) settings();
+      };
+      window.quitFileSort = async () => {
+        if (busy) {
+          await call('reveal');
+          desk.notify('boxBusy');
+          return;
+        }
+        await call('quit').catch(exposeFailure);
+      };
+      const locale = () => invoke('tray_language', { zh: lang === 0 }).catch(() => false);
+      $('lang').addEventListener('change', () => {
+        locale();
+        sync();
+      });
+      const keep = await locale();
+      const mode = await invoke('box_mode');
+      if (mode === 'new' || window.pendingFileSortBox) {
+        if (keep && previous().length) await start('reopen');
+        await start('new');
+      } else await start(mode === 'normal' && keep && previous().length ? 'reopen' : mode);
     })
-    .catch(() => {});
+    .catch(exposeFailure);
   return {
     get enabled() {
       return enabled;

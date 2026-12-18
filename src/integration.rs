@@ -80,6 +80,17 @@ fn commands() -> Result<(String, String)> {
         format!(r#""{path}" --new-box"#),
     ))
 }
+fn icon_path() -> Result<String> {
+    let path = std::env::current_exe().map_err(|_| ERR)?;
+    Ok(format!(r#""{}",0"#, path.to_str().ok_or(ERR)?))
+}
+pub fn refresh_caption(zh: bool) {
+    if let Ok((_, command)) = commands() {
+        if ours(CMD, "", &command) == Ok(true) {
+            let _ = settings("menu", true, zh);
+        }
+    }
+}
 fn disabled() -> Result<bool> {
     Ok(read(APPROVAL, NAME, true)?
         .is_some_and(|buf| !matches!(buf.first().map(|v| v & 255), Some(2 | 6))))
@@ -87,6 +98,7 @@ fn disabled() -> Result<bool> {
 fn settings(action: &str, on: bool, zh: bool) -> Result<Value> {
     let (login, new) = commands()?;
     match action {
+        "collect" => crate::positions::enable(on)?,
         "login" => {
             let active = ours(RUN, NAME, &login)?;
             if on && (disabled()? || wide(&login).len() > 260) {
@@ -114,7 +126,9 @@ fn settings(action: &str, on: bool, zh: bool) -> Result<Value> {
                     }
                     return Err(e);
                 }
+                set(MENU, "Icon", Some(&icon_path()?))?;
             } else if active {
+                set(MENU, "Icon", None)?;
                 set(CMD, "", None)?;
                 set(MENU, "", None)?;
                 // RegDeleteKeyW only removes keys without subkeys. Never delete a subtree.
@@ -125,13 +139,14 @@ fn settings(action: &str, on: bool, zh: bool) -> Result<Value> {
                 }
             }
         }
+        "background" => crate::tray::set_background(on)?,
         "read" => {}
         _ => return Err(ERR),
     }
     let l = ours(RUN, NAME, &login);
     let m = ours(CMD, "", &new);
     Ok(
-        json!({"login":l==Ok(true),"menu":m==Ok(true),"disabled":disabled().unwrap_or(true),"loginConflict":l.is_err(),"menuConflict":m.is_err()}),
+        json!({"collect":crate::positions::enabled(),"background":crate::tray::active(),"login":l==Ok(true),"menu":m==Ok(true),"disabled":disabled().unwrap_or(true),"loginConflict":l.is_err(),"menuConflict":m.is_err()}),
     )
 }
 #[tauri::command]
@@ -196,9 +211,11 @@ impl Instance {
                 let Some(main) = app.get_webview_window("main") else {
                     break;
                 };
-                let _ = main.show();
-                let _ = main.unminimize();
-                let _ = main.set_focus();
+                if i == 0 {
+                    let _ = main.show();
+                    let _ = main.unminimize();
+                    let _ = main.set_focus();
+                }
                 if i == 1 {
                     let _=main.eval("window.createFileSortBox ? window.createFileSortBox() : window.pendingFileSortBox=true");
                 }

@@ -18,29 +18,23 @@ App interface shown with sample data.
 
 ![Review original paths before undoing moves](docs/screenshots/en/detail.png)
 
-## Desktop groups
+## Windows desktop boxes
 
-![Desktop groups with sample shortcuts, folders and documents](docs/screenshots/en/desktop.png)
+![The Desktop view with only manually added items in a custom box](docs/screenshots/en/desktop.png)
 
-Choose **Desktop** in the sidebar or press **Ctrl + Shift + D** (Command on Mac) in FileSort. The view reads up to 5,000 top-level items, including the public desktop on Windows. It reopens if active at exit. Choose **Organize files** to leave it. Grouping changes only this view. It leaves files, shortcuts and system icon positions alone.
+Open **Desktop** in the sidebar and choose **New box**. Drag one or more shortcuts, files or local programs from the desktop or File Explorer into the box. The **+** button also supports multiple files. Only items you add appear here. Double-click or press Enter to open trusted items. Right-click to remove an item from a box. Inspect unverified shortcuts in the main window first.
 
-- Use **New group**, then drag items and group headings. Use the **…** menu to change groups or order without dragging. **Alt + ↑/↓** moves a focused item. Search includes collapsed groups.
-- Select an item to open it with the system. Open only items you trust. Use **…** to open the containing folder. Windows checks some local shortcut targets. Unverified targets may still work. Refresh after changes. Hidden entries, symbolic links and reparse points are skipped.
-- **Layout** exports a new JSON file with group names, item identifiers and order. Keep it private. Restore and reset require confirmation. Identifiers depend on the name and source desktop. Renamed items may need regrouping and a replacement with the same name can inherit a group. Layout recovery does not restore deleted files.
+![Four boxes on a sample wallpaper with the transparency control](docs/screenshots/en/boxes.png)
 
-## Windows · Desktop boxes
+- Double-click a title or use **…** to rename. Drag the title to move a box or the edges to resize. Hold Shift to bypass snapping to other boxes and screen edges. Background transparency ranges from 0% to 90% and defaults to 58%. Up to 12 boxes can be open at once.
+- The **Background & context menu** switches start off. With **Keep running in the tray after closing** enabled, × hides the main window. Click the tray icon to return or right-click to create a box or **Quit FileSort**. Your boxes, positions, contents and transparency stay saved. Each open box uses one WebView.
+- **Hide desktop icons collected in boxes** temporarily turns off Windows grid alignment and positions the corresponding desktop icons off screen. File paths and attributes stay unchanged. Removing items or closing a box restores its icons. Quitting restores all collected icons and the original grid setting. Alignment also affects other icons you move during this session. Turn off Windows Auto arrange icons first. Display changes or Explorer restarts may affect positions. After an interruption, reopen FileSort to attempt recovery, then quit from the tray.
+- **Start at login** restores only the last open boxes. Enable **Show New box on the desktop menu**, then right-click the desktop and choose **FileSort · New box**. You may need **Show more options**. Turn both integrations off and quit before moving or uninstalling the portable app.
+- Boxes reference items on local fixed drives. Protect `%LOCALAPPDATA%\FileSort`, where external paths, recovery coordinates and preferences are stored locally. Removing an item clears its external reference. Layout exports contain names, order and item identifiers. They cannot restore deleted files. Renamed items may need to be added again. A replacement with the same name and desktop source may inherit a group. Screenshots use sample data and placeholder icons.
 
-![Separate desktop boxes and background transparency, illustrated with sample items](docs/screenshots/en/boxes.png)
+### macOS and Linux
 
-On Windows choose **Desktop → Desktop boxes → New box** or show an existing custom group. If no custom groups exist, choose **Create six starter boxes** to create an empty set. The sample above uses a test background and fallback initials. Windows uses available shell icons.
-
-- Drag the title to reposition a box. Resize from an edge. Nearby boxes align with a 12-unit gap. Hold Shift to move freely. Select **+** to add items, or drop files from the top level of the desktop. Double-click or press Enter to open a trusted item. Right-click or press Space for actions. Use Alt + Left/Right to reorder. Removing an item from a box leaves the original in place.
-- Use **••• → Background transparency** to adjust one box from 0% to 90% (default 58%). Icons and text stay opaque. **Apply to all boxes** also changes the default for new boxes. High contrast or reduced transparency can override appearance.
-- **Show boxes only** hides the main window. Use a box menu to return or quit. Closing the main window closes every box. Next time choose **Restore last boxes**. Geometry and transparency are local to this device and separate from group JSON.
-
-In **Desktop boxes → Login & context menu**, both switches start off. **Start at login** restores the last open boxes only. **Show New box on the desktop menu** adds a per-user entry when you right-click an empty part of the Windows desktop. Look under **Show more options** if needed. Right-click inside an empty area of a box for the same action. Disable both integrations before removing or moving the portable executable. Turning off login startup affects the next sign-in.
-
-These are optional bottom-level windows, up to 12 at once. Original desktop icons remain visible. FileSort does not take over the shell or import another desktop manager’s layout. Show Desktop and changes to monitor layouts still need manual testing. macOS and Linux retain in-app groups only.
+Press Command or Ctrl + Shift + D in the app to search, regroup desktop entries and import or export layouts. On-desktop boxes, the tray and these system integration switches are Windows features.
 
 <!-- /gallery -->
 

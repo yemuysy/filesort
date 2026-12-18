@@ -19,8 +19,8 @@
     loaded = false,
     drag = null,
     suppress = false;
-  function note(k) {
-    $('toast').textContent = t(k);
+  function note(k, n = 0) {
+    $('toast').textContent = t(k).replace('{n}', n);
     $('toast').hidden = false;
     clearTimeout(timer);
     timer = setTimeout(() => ($('toast').hidden = true), 4500);
@@ -104,6 +104,10 @@
     opts.firstElementChild?.focus();
   }
   function main(newBox = false) {
+    if (newBox) {
+      send('new');
+      return;
+    }
     action('main')
       .then(() => send(newBox ? 'new' : 'main'))
       .catch(() => note('boxError'));
@@ -111,7 +115,8 @@
   function more() {
     menu(() => {
       command(t('boxTint'), transparency);
-      command(t('boxAdd'), () => send('picker'));
+      command(t('boxRename'), rename);
+      command(t('boxAdd'), browse);
       command(t('boxCreate'), () => main(true));
       command(t('boxReload'), () => send('refresh'));
       command(t('boxMain'), () => main());
@@ -129,32 +134,28 @@
   function transfer(i, dest, before) {
     send('transfer', { ids: [i.id], dest, before });
   }
-  function pick(items) {
+  async function browse() {
+    try {
+      const ids = await invoke('box_browse');
+      if (ids.length) send('drop', { ids });
+    } catch (e) {
+      note(Object.hasOwn(messages, e) ? e : 'boxOnly');
+    }
+  }
+  function rename() {
+    const input = document.createElement('input');
+    input.value = $('name').textContent;
+    input.maxLength = 40;
+    label(input, t('boxRename'));
+    const save = () => send('rename', { name: input.value });
     menu(() => {
-      const search = document.createElement('input');
-      search.type = 'search';
-      label(search, t('boxFind'));
-      search.placeholder = t('boxFind');
-      opts.append(search);
-      const update = () => {
-        while (search.nextSibling) search.nextSibling.remove();
-        const already = new Set(rows.map((i) => i.id));
-        for (const i of items
-          .filter(
-            (i) => !already.has(i.id) && i.name.toLowerCase().includes(search.value.toLowerCase()),
-          )
-          .slice(0, 100)) {
-          command(i.name + ' · ' + t(i.public ? 'sharedDesktop' : 'mine'), () => transfer(i, key));
-        }
-        if (!search.nextSibling) {
-          const p = document.createElement('p');
-          p.textContent = t('boxNoItems');
-          opts.append(p);
-        }
+      opts.append(input);
+      const button = command(t('deskSave'), save);
+      input.onkeydown = (e) => {
+        if (e.key === 'Enter') button.click();
       };
-      search.oninput = update;
-      update();
     });
+    input.select();
   }
   async function open(i, reveal = false) {
     if (!reveal && i.state !== 'available') {
@@ -216,7 +217,7 @@
       b,
       i.name +
         ' · ' +
-        t(i.public ? 'sharedDesktop' : 'mine') +
+        t(i.external ? 'boxLocal' : i.public ? 'sharedDesktop' : 'mine') +
         (i.state === 'available' ? '' : ' · ' + t(i.state)),
     );
     if (cache.has(i.id + i.stamp)) setIcon(b, cache.get(i.id + i.stamp));
@@ -325,11 +326,40 @@
     e.preventDefault();
     more();
   };
-  $('add').onclick = () => send('picker');
+  $('add').onclick = browse;
+  $('name').ondblclick = rename;
   $('menu').onclick = more;
   $('close').onclick = () => panel.close();
   window.leaveBox = () => send('stop');
+  window.dragHint = (on) => {
+    document.body.classList.toggle('receiving', on);
+    if (on) {
+      clearTimeout(timer);
+      $('toast').textContent = t('boxDropHint');
+      $('toast').hidden = false;
+    } else $('toast').hidden = true;
+  };
+  const files = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
+  for (const type of ['dragenter', 'dragover']) {
+    document.addEventListener(type, (e) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = e.dataTransfer.effectAllowed === 'link' ? 'link' : 'copy';
+      window.dragHint(true);
+    });
+  }
+  document.addEventListener('dragleave', (e) => {
+    if (!e.relatedTarget) window.dragHint(false);
+  });
+  document.addEventListener('drop', (e) => {
+    e.preventDefault();
+    window.dragHint(false);
+    const names = Array.from(e.dataTransfer?.files || [], (f) => f.name);
+    if (names.length) send('names', { names });
+    else note('boxOnly');
+  });
   window.boxDrop = (ids, count) => {
+    window.dragHint(false);
     if (ids.length !== count || !ids.length) note('boxOnly');
     else send('drop', { ids });
   };
@@ -345,7 +375,7 @@
   hub.onmessage = ({ data: m }) => {
     if (m?.key !== key) return;
     if (m.type === 'state') render(m);
-    if (m.type === 'picker') pick(m.items);
+    if (m.added) note('boxAdded', m.added);
     if (m.error) note(m.error);
   };
   send('ready');

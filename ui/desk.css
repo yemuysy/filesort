@@ -304,3 +304,16 @@
 #deskFields .boxSwitch + p {
   margin: 7px 0 0 26px;
 }
+
+.deskTools .search {
+  min-width: 65px;
+}
+.deskHead .plain {
+  height: 28px;
+  padding: 4px 12px;
+}
+@media (max-width: 960px) {
+  .deskTools .plain i {
+    display: none;
+  }
+}

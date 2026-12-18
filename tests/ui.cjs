@@ -39,6 +39,8 @@ try {
     ['zh-slider-0', 330, false],
     ['en-slider-1', 500, true],
     ['zh', 1130, false],
+    ['zh-win-desk', 1130, false],
+    ['en-win-desk', 900, true],
     ['zh-desk', 1130, false],
     ['en-desk', 1130, true],
     ['zh-desk-small', 900, true],

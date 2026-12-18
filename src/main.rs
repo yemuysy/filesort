@@ -2,7 +2,13 @@
 #[cfg(windows)]
 mod boxes;
 #[cfg(windows)]
+mod drop_target;
+#[cfg(windows)]
 mod integration;
+#[cfg(windows)]
+mod positions;
+#[cfg(windows)]
+mod tray;
 mod versions;
 use filesort::{Batch, Plan, Report, Result};
 use std::{
@@ -207,19 +213,33 @@ fn main() {
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
     #[cfg(windows)]
-    if integration::mode() == "restore" {
+    if integration::mode() != "normal" {
         context.config_mut().app.windows[0].visible = false;
     }
     tauri::Builder::default()
         .setup(move |_app| {
             #[cfg(windows)]
-            instance.listen(_app.handle().clone());
+            {
+                instance.listen(_app.handle().clone());
+                positions::setup();
+                tray::setup(_app);
+            }
             Ok(())
         })
         .manage(Shared::default())
         .on_window_event(|window, event| {
             #[cfg(windows)]
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    if tray::active() && window.hide().is_ok() {
+                        api.prevent_close();
+                        return;
+                    }
+                }
+            }
+            #[cfg(windows)]
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                let _ = positions::restore();
                 use tauri::Manager;
                 for w in window
                     .webview_windows()
@@ -242,7 +262,15 @@ fn main() {
             #[cfg(windows)]
             integration::box_settings,
             #[cfg(windows)]
+            tray::tray_language,
+            #[cfg(windows)]
+            positions::box_collect,
+            #[cfg(windows)]
             boxes::box_icons,
+            #[cfg(windows)]
+            box_browse,
+            #[cfg(windows)]
+            box_forget,
             desktop_list,
             desktop_layout,
             desktop_open,
@@ -257,4 +285,26 @@ fn main() {
         ])
         .run(context)
         .expect("FileSort could not start / 文件归档启动失败");
+}
+
+#[cfg(windows)]
+#[tauri::command]
+async fn box_browse() -> Result<Vec<String>> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let Some(paths) = rfd::FileDialog::new().pick_files() else {
+            return Ok(vec![]);
+        };
+        filesort::desktop::references::add(&paths)
+    })
+    .await
+    .map_err(|_| "failed")?
+}
+
+#[cfg(windows)]
+#[tauri::command]
+fn box_forget(window: tauri::WebviewWindow, ids: Vec<String>) -> Result<()> {
+    if window.label() != "main" {
+        return Err("write");
+    }
+    filesort::desktop::references::forget(ids)
 }

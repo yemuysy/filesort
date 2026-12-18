@@ -77,6 +77,17 @@ const desktopPane = (() => {
       localStorage.setItem(storage, data);
       damaged = false;
       flash = message;
+      if (window.boxHub?.enabled) {
+        const current = new Set(groups.flatMap((g) => g.ids));
+        const ids = JSON.parse(old)
+          .groups.flatMap((g) => g.ids)
+          .filter((id) => !current.has(id));
+        if (ids.length)
+          invoke('box_forget', { ids }).catch(() => {
+            flash = 'write';
+            status();
+          });
+      }
     } catch (e) {
       groups = parse(old);
       flash = e === 'deskInvalid' ? e : 'write';
@@ -284,7 +295,9 @@ const desktopPane = (() => {
       at = rows.indexOf(i);
     const select = el('select');
     select.id = 'deskDestination';
-    groups.forEach((target) => select.add(new Option(title(target), target.key)));
+    groups
+      .filter((g) => !window.boxHub?.enabled || g.key.startsWith('custom'))
+      .forEach((target) => select.add(new Option(title(target), target.key)));
     select.value = g.key;
     dialog(
       i.name,
@@ -292,7 +305,7 @@ const desktopPane = (() => {
       () => {
         if (select.value !== g.key) move(i.id, select.value);
       },
-      t(i.public ? 'sharedDesktop' : 'mine') +
+      t(i.external ? 'boxLocal' : i.public ? 'sharedDesktop' : 'mine') +
         ' · ' +
         t(i.kind) +
         (i.state === 'available' ? '' : ' · ' + t(i.state)),
@@ -310,6 +323,13 @@ const desktopPane = (() => {
       b.disabled = !rows[at + d];
       list.append(b);
     }
+    if (window.boxHub?.enabled)
+      list.append(
+        btn('boxRemove', () => {
+          modal.close();
+          transfer([i.id], null);
+        }),
+      );
     const open = btn('deskOpen', () => launch(i));
     open.disabled = i.state === 'broken';
     list.append(
@@ -359,7 +379,7 @@ const desktopPane = (() => {
               save(() => {
                 groups = defaults();
               }),
-            t('deskResetHint'),
+            t(window.boxHub?.enabled ? 'boxResetHint' : 'deskResetHint'),
           ),
         'plain danger',
       ),
@@ -421,7 +441,8 @@ const desktopPane = (() => {
     mark.setAttribute('aria-hidden', 'true');
     const text = el('span', undefined, 'deskLabel');
     const sub =
-      t(i.public ? 'sharedDesktop' : 'mine') + (i.state !== 'available' ? ' · ' + t(i.state) : '');
+      t(i.external ? 'boxLocal' : i.public ? 'sharedDesktop' : 'mine') +
+      (i.state !== 'available' ? ' · ' + t(i.state) : '');
     text.append(el('strong', short), el('small', i.state === 'available' ? sub : t(i.state)));
     b.replaceChildren(mark, text);
     label(b, t('deskOpen') + ' · ' + i.name + ' · ' + sub);
@@ -462,6 +483,15 @@ const desktopPane = (() => {
     label($('deskScope'), t('deskScope'));
     label($('desktop'), t('desktop') + ' · Ctrl/⌘ + Shift + D');
     status();
+    const boxes = window.boxHub?.enabled;
+    $('deskScope').hidden = !!boxes;
+    $('layoutMenu').hidden = !!boxes;
+    if (boxes) {
+      label($('deskSearch'), ($('deskSearch').placeholder = t('boxSearch')));
+      $('newGroup').querySelector('span').textContent = t('boxCreate');
+      $('boxMenu').querySelector('span').textContent = t('boxPanel');
+      $('deskFoot').firstElementChild.textContent = t('boxPanelTip');
+    }
     const q = $('deskSearch').value.trim().toLowerCase(),
       scope = $('deskScope').value;
     const root = $('deskScroll'),
@@ -469,6 +499,7 @@ const desktopPane = (() => {
       fragment = document.createDocumentFragment();
     let shown = 0;
     for (const g of groups) {
+      if (boxes && types.includes(g.key)) continue;
       const all = byGroup.get(g.key);
       const list = all.filter(
         (i) =>
@@ -505,6 +536,10 @@ const desktopPane = (() => {
         fold,
         more(title(g), () => edit(g)),
       );
+      if (boxes) {
+        const open = btn('boxOpen', () => window.boxHub.show(g.key));
+        heading.insertBefore(open, heading.lastElementChild);
+      }
       section.append(heading);
       if (!folded) {
         const grid = el('div', undefined, 'deskGrid');
@@ -516,10 +551,28 @@ const desktopPane = (() => {
     }
     if (!fragment.childElementCount)
       fragment.append(
-        el('p', t(!loaded ? 'deskLoading' : items.length ? 'deskNone' : 'deskEmpty'), 'deskBlank'),
+        el(
+          'p',
+          t(
+            !loaded
+              ? 'deskLoading'
+              : boxes && !q
+                ? 'boxNothing'
+                : items.length
+                  ? 'deskNone'
+                  : 'deskEmpty',
+          ),
+          'deskBlank',
+        ),
       );
     root.replaceChildren(fragment);
     window.boxHub?.sync();
+    if (boxes) {
+      const n = snapshot().length;
+      say('deskCount', n || '');
+      say('deskTotal', t('boxTotal', { n, m: shown }));
+      return;
+    }
     say('deskCount', loaded ? items.length : '');
     say('deskTotal', t('deskSummary', { shown, total: items.length }));
   }
@@ -542,7 +595,36 @@ const desktopPane = (() => {
   $('deskSearch').oninput = render;
   $('deskScope').onchange = render;
   $('layoutMenu').onclick = layouts;
-  $('newGroup').onclick = () => edit(null);
+  $('newGroup').onclick = () => (window.boxHub?.enabled ? window.createFileSortBox() : edit(null));
+  function emptyBox() {
+    let n = 1;
+    while (groups.some((g) => title(g) === t('boxDefaultName') + ' ' + n)) n++;
+    const key = 'custom' + Date.now();
+    if (
+      groups.length >= 106 ||
+      !save(() =>
+        groups.unshift({ key, name: t('boxDefaultName') + ' ' + n, ids: [], folded: false }),
+      )
+    )
+      return null;
+    $('deskSearch').value = '';
+    render();
+    return key;
+  }
+  function rename(key, name) {
+    name = name?.trim();
+    const g = groups.find((g) => g.key === key && key.startsWith('custom'));
+    if (
+      !g ||
+      !name ||
+      name.length > 40 ||
+      groups.some((h) => h !== g && title(h).toLowerCase() === name.toLowerCase())
+    )
+      return false;
+    return save(() => {
+      g.name = name;
+    });
+  }
   function snapshot() {
     return groups
       .filter((g) => g.key.startsWith('custom'))
@@ -566,19 +648,12 @@ const desktopPane = (() => {
       }
     });
   }
-  function starter() {
-    if (snapshot().length) return [];
-    const base = Date.now();
-    const boxes = ['boxDev', 'boxSystem', 'boxTools', 'boxLife', 'boxDaily', 'boxFiles'].map(
-      (code, i) => ({ key: 'custom' + (base + i), name: t(code), ids: [], folded: false }),
-    );
-    if (!save(() => groups.unshift(...boxes))) return [];
-    return boxes.map((g) => g.key);
-  }
   return {
     render,
     refresh,
-    starter,
+    emptyBox,
+    rename,
+    layouts,
     snapshot,
     transfer,
     inventory: () => items,

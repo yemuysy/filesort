@@ -12,6 +12,7 @@ pub struct Entry {
     pub id: String,
     pub name: String,
     pub public: bool,
+    pub external: bool,
     pub kind: &'static str,
     pub state: &'static str,
     pub stamp: String,
@@ -94,6 +95,7 @@ fn entry(path: PathBuf, public: bool) -> Result<Option<Entry>> {
         id,
         name,
         public,
+        external: false,
         kind,
         state,
         stamp,
@@ -142,7 +144,10 @@ pub fn inventory() -> Result<Catalog> {
             roots.push((true, p))
         }
     }
-    read_roots(&roots)
+    let catalog = read_roots(&roots)?;
+    #[cfg(windows)]
+    let catalog = references::extend(catalog);
+    Ok(catalog)
 }
 impl Catalog {
     fn resolve(&self, id: &str, stamp: &str, reveal: bool) -> Result<&Path> {
@@ -365,4 +370,127 @@ fn local_shortcut_state_and_reveal() {
     let item = &cat.items[0];
     assert_eq!(cat.resolve(&item.id, &item.stamp, false), Err("broken"));
     assert_eq!(cat.resolve(&item.id, &item.stamp, true), Ok(path.as_path()));
+}
+
+#[cfg(windows)]
+pub mod references {
+    use super::*;
+    use std::{io::Write, sync::Mutex};
+    static LOCK: Mutex<()> = Mutex::new(());
+    fn store() -> Result<PathBuf> {
+        Ok(dirs::data_local_dir()
+            .ok_or("write")?
+            .join("FileSort")
+            .join("box-paths.json"))
+    }
+    fn paths() -> Result<Vec<PathBuf>> {
+        let p = store()?;
+        if !p.try_exists().map_err(|_| "read")? {
+            return Ok(vec![]);
+        }
+        let meta = p.symlink_metadata().map_err(|_| "read")?;
+        if link(&meta) || meta.len() > 2 * 1024 * 1024 {
+            return Err("read");
+        }
+        serde_json::from_slice(&fs::read(p).map_err(|_| "read")?).map_err(|_| "read")
+    }
+    fn file(p: &Path) -> Result<Entry> {
+        let s = p.to_str().ok_or("boxOnly")?;
+        let bytes = s.as_bytes();
+        if bytes.len() < 4
+            || !bytes[0].is_ascii_alphabetic()
+            || &bytes[1..3] != b":\\"
+            || s[3..].contains(':')
+            || p.components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err("boxOnly");
+        }
+        let drive = [bytes[0] as u16, 58, 92, 0];
+        if unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(drive.as_ptr()) } != 3 {
+            return Err("boxOnly");
+        }
+        let mut item = entry(p.to_owned(), false)?.ok_or("boxOnly")?;
+        item.external = true;
+        item.id = digest(&format!("reference:{}", s.to_lowercase()));
+        Ok(item)
+    }
+    pub(super) fn extend(mut catalog: Catalog) -> Catalog {
+        if let Ok(entries) = paths() {
+            for path in entries.into_iter().take(5000) {
+                if let Ok(item) = file(&path) {
+                    catalog.items.push(item)
+                }
+            }
+        }
+        catalog
+    }
+    // Called only with OS drop paths or an explicit native file selection, never imported JSON.
+    pub fn add(inputs: &[PathBuf]) -> Result<Vec<String>> {
+        if inputs.is_empty() || inputs.len() > 5000 {
+            return Err("boxOnly");
+        }
+        let _guard = LOCK.lock().map_err(|_| "write")?;
+        let _com = win::Apartment::new();
+        let catalog = inventory()?;
+        let mut refs = paths()?;
+        let mut ids = vec![];
+        let mut changed = false;
+        for p in inputs {
+            let s = p.to_str().ok_or("boxOnly")?;
+            let path = s.strip_prefix(r"\\?\").unwrap_or(s);
+            if let Some(found) = catalog
+                .items
+                .iter()
+                .find(|i| i.path.to_string_lossy().eq_ignore_ascii_case(path))
+            {
+                ids.push(found.id.clone());
+                continue;
+            }
+            let item = file(Path::new(path))?;
+            if !refs.contains(&item.path) {
+                refs.push(item.path);
+                changed = true;
+            }
+            ids.push(item.id);
+        }
+        if changed {
+            save(&refs)?;
+        }
+        Ok(ids)
+    }
+
+    fn save(refs: &[PathBuf]) -> Result<()> {
+        let p = store()?;
+        let root = p.parent().ok_or("write")?;
+        let bytes = serde_json::to_vec(&refs).map_err(|_| "write")?;
+        if refs.len() > 5000 || bytes.len() > 2 * 1024 * 1024 {
+            return Err("deskLimit");
+        }
+        fs::create_dir_all(root).map_err(|_| "write")?;
+        let mut file = tempfile::NamedTempFile::new_in(root).map_err(|_| "write")?;
+        file.write_all(&bytes).map_err(|_| "write")?;
+        file.persist(p).map_err(|_| "write")?;
+
+        Ok(())
+    }
+    pub fn forget(ids: Vec<String>) -> Result<()> {
+        if ids.len() > 15000 {
+            return Err("deskLimit");
+        }
+        let _guard = LOCK.lock().map_err(|_| "write")?;
+        let mut refs = paths()?;
+        let len = refs.len();
+        let ids: std::collections::HashSet<_> = ids.into_iter().collect();
+        refs.retain(|p| {
+            !ids.contains(&digest(&format!(
+                "reference:{}",
+                p.to_string_lossy().to_lowercase()
+            )))
+        });
+        if len != refs.len() {
+            save(&refs)?;
+        }
+        Ok(())
+    }
 }

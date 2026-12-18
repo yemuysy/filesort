@@ -30,8 +30,10 @@ window.__TAURI__ = {
     },
   },
 };
+const sent = [];
 window.BroadcastChannel = class {
   postMessage(m) {
+    sent.push(m);
     if (m.action === 'ready')
       this.onmessage({
         data: {
@@ -50,6 +52,17 @@ window.addEventListener('load', () => {
     const get = (id) => document.getElementById(id);
     if (get('name').textContent !== current[locale]) throw Error('name');
     if (get('grid').children.length !== fakeRows.length) throw Error('row count');
+    const files = new DataTransfer();
+    for (const name of ['Test.lnk', 'Demo.lnk']) files.items.add(new File([''], name));
+    const fire = (type) =>
+      document.dispatchEvent(new DragEvent(type, { dataTransfer: files, cancelable: true }));
+    if (fire('dragover') || fire('drop') || sent.at(-1).names.length !== 2) throw Error('drag');
+    window.boxDrop(['a', 'b'], 2);
+    if (sent.at(-1).ids.length !== 2) throw Error('native batch');
+    get('name').dispatchEvent(new Event('dblclick'));
+    get('options').querySelector('input').value = 'Demo';
+    get('options').querySelector('button').click();
+    if (sent.at(-1).name !== 'Demo') throw Error('rename');
     get('menu').click();
     get('options').querySelector('button').click();
     const range = get('tint');

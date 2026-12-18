@@ -65,7 +65,9 @@ let exported,
   restoreText,
   opened = [],
   readError = false;
-window.sampleSettings = { login: false, menu: false };
+const win = location.hash.includes('win');
+let collected = [];
+window.sampleSettings = { background: false, collect: false, login: false, menu: false };
 window.__TAURI__ = {
   core: {
     invoke: async (cmd, args) => {
@@ -76,7 +78,16 @@ window.__TAURI__ = {
         case 'box_mode':
           return 'normal';
         case 'release_info':
-          return { windows: true };
+          return { windows: win };
+        case 'tray_language':
+          return false;
+        case 'box_action':
+          return null;
+        case 'box_forget':
+          return;
+        case 'box_collect':
+          collected = args.ids;
+          return;
         case 'desktop_list':
           if (readError) throw 'deskUnavailable';
           return { items: deskSample, skipped: 0 };
@@ -221,22 +232,43 @@ window.addEventListener('load', async () => {
         new KeyboardEvent('keydown', { key: 'D', ctrlKey: true, shiftKey: true }),
       );
       await new Promise((r) => setTimeout(r, 30));
+      if (win) {
+        check(tiles().length === 0 && scope.hidden && !query('[data-key=apps]'), 'empty boxes');
+        await click('boxMenu');
+        act('boxSystemOptions');
+        await new Promise((r) => setTimeout(r, 25));
+        for (let i = 0; i < 4; i++) {
+          const opt = () => document.querySelectorAll('.boxSwitch input')[i];
+          check(!opt().checked, 'off by default');
+          opt().click();
+          await new Promise((r) => setTimeout(r, 25));
+          check(opt().checked, 'enabled');
+          opt().click();
+          await new Promise((r) => setTimeout(r, 25));
+          check(!opt().checked, 'revoked');
+        }
+        act('close');
+        await click('newGroup');
+        const key = custom().dataset.key;
+        check(!get('deskDialog').open && boxHub.has(key), 'immediate box');
+        check(desktopPane.rename(key, zh ? '日常' : 'Everyday'), 'rename');
+        const links = deskSample.slice(0, 4).map((i) => i.id);
+        check(desktopPane.transfer(links, key), 'batch');
+        await new Promise((r) => setTimeout(r, 20));
+        check(tiles().length === 4 && collected.length === 4, 'collected');
+        await boxHub.toggle(key);
+        await new Promise((r) => setTimeout(r, 20));
+        check(collected.length === 0 && tiles().length === 4, 'closed keeps contents');
+        await boxHub.toggle(key);
+        await new Promise((r) => setTimeout(r, 20));
+        check(collected.length === 4, 'reopened');
+        check(!query('[data-key=documents]') && !query('[data-key=folders]'), 'custom only');
+        sessionStorage.setItem('verifyDesk', '1');
+        location.reload();
+        return;
+      }
       check(!get('deskPanel').hidden && tiles().length === 18 && opened.length === 0, 'desk');
       check(get('title').textContent === (zh ? '桌面' : 'Desktop'), 'desktop title');
-      await click('boxMenu');
-      act('boxSystemOptions');
-      await new Promise((r) => setTimeout(r, 25));
-      for (let i = 0; i < 2; i++) {
-        const opt = () => document.querySelectorAll('.boxSwitch input')[i];
-        check(!opt().checked, 'off by default');
-        opt().click();
-        await new Promise((r) => setTimeout(r, 25));
-        check(opt().checked, 'enabled');
-        opt().click();
-        await new Promise((r) => setTimeout(r, 25));
-        check(!opt().checked, 'revoked');
-      }
-      act('close');
       field.value = 'Orbit';
       fire(field, 'input');
       check(tiles().length === 2, 'same name');
