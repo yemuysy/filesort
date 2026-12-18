@@ -4,6 +4,22 @@
 
 基于 Rust 和 Tauri 的本地桌面工具，适合整理下载文件、截图和已导出的聊天附件。无需账号，不在后台监控或自动清理。侧栏可切换并记住语言，外观跟随系统。
 
+<!-- gallery -->
+
+[下载成品](https://github.com/yemuysy/filesort/releases/latest) · [全部版本](https://github.com/yemuysy/filesort/releases)
+
+[![CI](https://github.com/yemuysy/filesort/actions/workflows/check.yml/badge.svg)](https://github.com/yemuysy/filesort/actions) [![Release](https://img.shields.io/github/v/release/yemuysy/filesort)](https://github.com/yemuysy/filesort/releases) [![MIT](https://img.shields.io/badge/license-MIT-25805f)](LICENSE)
+
+![在移动前预览重复文件和重名冲突](docs/screenshots/zh-CN/overview.png)
+
+桌面界面使用示例数据。
+
+## 撤销前核对文件的原始路径
+
+![撤销前核对文件的原始路径](docs/screenshots/zh-CN/detail.png)
+
+<!-- /gallery -->
+
 ## 如何归档
 
 1. 选择来源和另一个已存在的归档文件夹。首次建议用少量副本试用。默认只扫描第一层。开启“包含子文件夹”时，会跳过位于来源中的归档目录。请先把聊天附件导出到普通文件夹。
@@ -33,3 +49,11 @@ Windows 便携版请完整解压 ZIP，保留同目录的 WebView2Loader.dll，�
     cargo build --release --locked
 
 浏览器测试使用模拟接口和示例数据，Rust 测试使用临时文件夹。运行 target/release/FileSort（Windows 带 .exe 后缀）。核心和界面源码分别位于 src/ 和 ui/ 目录。
+
+## 版本、下载与恢复
+
+点击侧栏的“版本与更新”，按需访问 GitHub 稳定版。Windows x64 便携版可以启动版本管理窗口。确认路径，完成任务并退出应用，输入 YES 后才更换主程序。下载包使用 GitHub 发布附件提供的 SHA-256 核验。摘要检查不等于代码签名。若第三方依赖变化，请单独解压完整包。
+
+上次的可执行文件会保留在 Versions 目录。可在版本窗口选择回退。如果程序无法启动，先退出所有实例，把当前主程序另存，再将 Versions 下所需的文件复制回应用目录并恢复原文件名。此回退仅覆盖主程序，不迁移或恢复用户数据。首次安装没有旧版本。
+
+主分支运行打包检查。推送与源码版本匹配的 vX.Y.Z 标签，所有必需平台测试、构建成功后自动发布正式附件。Windows 程序未签名，macOS 使用临时签名且未经公证。

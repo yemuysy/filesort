@@ -4,6 +4,22 @@
 
 A local Rust and Tauri desktop utility for reviewing downloads, screenshots and exported chat attachments. No account, background watcher or automatic cleanup. Use the sidebar to switch languages. FileSort remembers the choice and follows the system appearance.
 
+<!-- gallery -->
+
+[Download](https://github.com/yemuysy/filesort/releases/latest) · [All releases](https://github.com/yemuysy/filesort/releases)
+
+[![CI](https://github.com/yemuysy/filesort/actions/workflows/check.yml/badge.svg)](https://github.com/yemuysy/filesort/actions) [![Release](https://img.shields.io/github/v/release/yemuysy/filesort)](https://github.com/yemuysy/filesort/releases) [![MIT](https://img.shields.io/badge/license-MIT-25805f)](LICENSE)
+
+![Preview duplicates and name conflicts](docs/screenshots/en/overview.png)
+
+App interface shown with sample data.
+
+## Review original paths before undoing moves
+
+![Review original paths before undoing moves](docs/screenshots/en/detail.png)
+
+<!-- /gallery -->
+
 ## Organize a folder
 
 1. Select a source and a separate, existing destination. Start with a small folder of copies. The first level is scanned by default. If you include subfolders, a nested destination is skipped. Export chat files to an ordinary folder first.
@@ -33,3 +49,11 @@ Use stable Rust, native Tauri 2 build prerequisites and Node.js for tests. Linux
     cargo build --release --locked
 
 The browser test uses simulated IPC and synthetic data. Rust tests use temporary folders. Run target/release/FileSort (.exe on Windows). The core and the web UI are under src/ and ui/ respectively.
+
+## Updates and recovery
+
+Open **Version & updates** in the sidebar to check stable releases on demand. The Windows x64 portable updater checks the archive against the SHA-256 digest published by GitHub. The digest is not a code signature. Finish active tasks, close the app, check the destination and type YES to replace the executable. Extract a full release separately when dependencies change.
+
+The previous executable is kept under Versions. Select Restore previous in the version dialog. If startup fails, exit all instances, save the current executable separately and copy the desired version back under its original filename. Rollback covers the main binary only. User files and settings are separate. No rollback exists on a fresh install.
+
+Main branch builds produce test packages. Push a matching vX.Y.Z tag to publish after required checks pass. Windows packages are unsigned. macOS packages use ad hoc signing without notarization.

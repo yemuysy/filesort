@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod versions;
 use filesort::{Batch, Plan, Report, Result};
 use std::{
     path::PathBuf,
@@ -130,7 +131,16 @@ fn main() {
     tauri::Builder::default()
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            pick, preview, progress, cancel, apply, history, details, undo
+            versions::release_info,
+            versions::release_task,
+            pick,
+            preview,
+            progress,
+            cancel,
+            apply,
+            history,
+            details,
+            undo
         ])
         .run(tauri::generate_context!())
         .expect("FileSort could not start / 文件归档启动失败");
