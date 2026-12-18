@@ -44,9 +44,18 @@ class El {
     this.children = [];
     this.append(...nodes);
   }
+  remove() {
+    if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
+    this.parent = null;
+  }
   insertBefore(n, b) {
-    this.children.splice(this.children.indexOf(b), 0, n);
+    n.remove();
+    this.children.splice(b ? this.children.indexOf(b) : this.children.length, 0, n);
     n.parent = this;
+  }
+  get nextElementSibling() {
+    const c = this.parent?.children;
+    return c?.[c.indexOf(this) + 1] ?? null;
   }
   get firstElementChild() {
     return this.children[0];
@@ -138,6 +147,8 @@ async function scenario(locale) {
           if (args.stamp !== stamp) throw 'deskChanged';
           return;
         case 'box_icons': {
+          if (args.stamps.length !== args.ids.length || args.stamps.some((s) => s !== stamp))
+            throw Error('Wrong icon target version');
           const results = args.ids.map((id) => [id, [Number(stamp)]]);
           if (stall) await new Promise((r) => (release = r));
           return results;

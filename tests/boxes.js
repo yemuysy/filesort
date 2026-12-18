@@ -78,6 +78,13 @@ window.BroadcastChannel = class {
 };
 window.addEventListener('load', async () => {
   try {
+    // Headless browsers may clamp their outer width. Exercise the requested
+    // content width even if both test windows start at the same size.
+    if (location.hash.includes('slider')) {
+      const width = locale ? 500 : 330;
+      document.body.style.width = width + 'px';
+      if (document.body.offsetWidth !== width) throw Error('box content width');
+    }
     const get = (id) => document.getElementById(id);
     if (get('name').textContent !== current[locale]) throw Error('name');
     if (get('grid').children.length !== fakeRows.length) throw Error('row count');
@@ -213,12 +220,113 @@ window.addEventListener('load', async () => {
     const many = Array.from({length: 135}, (_, i) => ({...row, id: 'demo' + i}));
     show(many);
     await next();
-    if (String(sizes) !== '64,64,7' || get('grid').querySelectorAll('img').length !== 135)
-      throw Error('bounded icon batches');
+    const bigGrid = get('grid');
+    const total = () => sizes.reduce((a, b) => a + b, 0);
+    const shown = () => bigGrid.querySelectorAll('img').length;
+    const later = () => new Promise(resolve => setTimeout(resolve, 80));
+    const initial = shown();
+    if (!initial || initial >= many.length || initial !== total() ||
+        !bigGrid.firstElementChild.querySelector('img') ||
+        bigGrid.lastElementChild.querySelector('img'))
+      throw Error('offscreen icons loaded');
+    bigGrid.scrollTop = bigGrid.scrollHeight;
+    bigGrid.dispatchEvent(new Event('scroll'));
+    await later();
+    if (!bigGrid.lastElementChild.querySelector('img') ||
+        bigGrid.firstElementChild.querySelector('img') || shown() >= many.length)
+      throw Error('offscreen icons not evicted');
+    const atEnd = total();
+    document.body.dataset.visibleStart = initial;
+    document.body.dataset.visibleEnd = shown();
+    get('fold').click();
+    show([...many, { ...row, id: 'tail' }]);
+    await later();
+    if (shown() || total() !== atEnd) throw Error('folded box loaded icons');
+    get('fold').click();
+    await later();
+    if (!shown() || total() <= atEnd) throw Error('unfold failed to load icons');
+    if (sizes.some(n => n > 64)) throw Error('unbounded icon request');
+    // Force a tall viewport to keep coverage of multi-batch IPC, independent
+    // of the short, scrolling fixture above.
+    show([]);
+    bigGrid.scrollTop = 0;
+    bigGrid.getBoundingClientRect = () => ({top: 0, bottom: 50000, height: 50000});
+    sizes = [];
+    show(many);
+    await next();
+    delete bigGrid.getBoundingClientRect;
+    if (String(sizes) !== '64,64,7' || shown() !== 135) throw Error('bounded icon batches');
+    const beforeReset = total();
     show([]);
     show(many.slice(0, 1));
     await next();
-    if (sizes.length !== 4) throw Error('cache survived move out');
+    if (total() !== beforeReset + 1) throw Error('cache survived move out');
+    // An in-flight reply cannot fill a closed or newly reopened box.
+    show([]);
+    const savedBatch = iconBatch, waits = [];
+    iconBatch = ids => new Promise(resolve => waits.push(() => resolve(ids.map(id => [id, sampleIcon]))));
+    show([row]);
+    get('fold').click();
+    get('fold').click();
+    if (waits.length !== 2) throw Error('reopen must issue a new request');
+    waits[0]();
+    await next();
+    if (shown()) throw Error('pre-fold icon was accepted');
+    waits[1]();
+    await next();
+    if (shown() !== 1) throw Error('reopened icon missing');
+    iconBatch = savedBatch;
+    // A single changed shortcut or shell refresh must not tear down siblings.
+    {
+      const host = get('grid');
+      const one = many[0], two = many[1], three = many[2];
+      show([one, two, three, recycle], key, 10);
+      await next();
+      const held = host.children[1], other = host.children[2];
+      const image = held.firstElementChild;
+      held.focus();
+      const changed = { ...one, state: 'unchecked', stamp: 'new-target' };
+      show([changed, two, three, recycle], key, 11);
+      await next();
+      if (host.children[1] !== held || held.firstElementChild !== image ||
+          host.children[2] !== other || document.activeElement !== held)
+        throw Error('unrelated shortcut refresh discarded the focused button');
+      if (host.firstElementChild.querySelector('img') ||
+          host.firstElementChild.className !== 'unchecked')
+        throw Error('target state did not invalidate one icon');
+      let captured = false;
+      held.setPointerCapture = () => { captured = true; };
+      held.hasPointerCapture = () => captured;
+      held.releasePointerCapture = () => { captured = false; };
+      const changes = new MutationObserver(() => {});
+      changes.observe(host, { childList: true });
+      held.onpointerdown(start);
+      held.onpointermove(outside);
+      show([three, one, two], undefined, 12);
+      if (!captured || host.children[2] !== held || document.activeElement !== held ||
+          changes.takeRecords().some(r => [...r.removedNodes].includes(held)))
+        throw Error('detached the drag source during reorder');
+      changes.disconnect();
+      target = 'custom2';
+      const count = sent.length;
+      await held.onpointerup(outside);
+      if (captured || sent.length !== count + 1 || sent.at(-1).ids[0] !== two.id ||
+          sent.at(-1).dest !== 'custom2') throw Error('active gesture did not survive reorder');
+      const move = key => held.dispatchEvent(new KeyboardEvent('keydown', { altKey: true, key }));
+      move('ArrowLeft');
+      if (sent.at(-1).before !== one.id) throw Error('stale keyboard index after reorder');
+      show([two, three, one]);
+      move('ArrowRight');
+      if (sent.at(-1).before !== one.id || sent.at(-1).dest !== key)
+        throw Error('stale keyboard index after insertion');
+      held.onpointerdown(start);
+      held.onpointermove(outside);
+      show([three, one]);
+      const before = sent.length;
+      await held.onpointerup(outside);
+      if (captured || sent.length !== before) throw Error('removed drag source committed');
+      show([]);
+    }
     iconBatch = null;
     show(fakeRows);
     get('name').dispatchEvent(new Event('dblclick'));

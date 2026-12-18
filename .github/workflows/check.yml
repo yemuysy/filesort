@@ -35,6 +35,9 @@ jobs:
       - run: node tests/messages.cjs
       - run: node tests/idle.cjs
       - run: node tests/box-sync.cjs
+      - run: node tests/arm-capacity.cjs
+      - if: runner.os == 'Windows'
+        run: node tests/ui.cjs "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
       - run: cargo fmt --check
       - run: cargo test --locked --no-default-features
       - run: cargo build --locked --release
@@ -49,9 +52,35 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
-  publish:
-    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+  confirm-capacity:
     needs: package
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      !github.event.deleted && needs.package.result != 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: node scripts/arm-capacity.cjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+  recover:
+    needs: confirm-capacity
+    if: "!cancelled() && needs.confirm-capacity.result == 'success'"
+    uses: ./.github/workflows/recover-macos.yml
+    with:
+      tag: ${{ github.ref_name }}
+  publish:
+    needs: [package, recover]
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      !github.event.deleted && (needs.package.result == 'success' || needs.recover.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -67,12 +96,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          ARM_RECOVERY: ${{ needs.recover.result }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
           test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
           files=(FileSort-"$TAG"-*)
           test "${#files[@]}" -eq 4
+          for target in windows-x64.zip linux-x64.tar.gz macOS-arm64.zip macOS-x86_64.zip; do
+            test -s "FileSort-$TAG-$target"
+          done
+          arm=''
+          if [[ "$ARM_RECOVERY" == success ]]; then
+            arm='Apple 芯片版由同一标签在 Intel Mac 上交叉编译，未在 Apple 芯片实机运行。 / The Apple silicon package was cross-compiled from the same tag on an Intel Mac. It has not run on Apple silicon.'
+          fi
           sha256sum "${files[@]}" > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
           opts=(--verify-tag --title "FileSort $TAG" --generate-notes)
@@ -85,5 +122,7 @@ jobs:
           下载对应系统的成品并完整解压。校验 SHA256SUMS.txt。Windows 程序未签名。
 
           Choose the package for your platform, verify SHA256SUMS.txt and extract the whole archive. Windows builds are unsigned.
+
+          $arm
 
           [简体中文](https://github.com/$GH_REPO/blob/$TAG/README.zh-CN.md) · [English](https://github.com/$GH_REPO/blob/$TAG/README.md)" "${files[@]}" SHA256SUMS.txt

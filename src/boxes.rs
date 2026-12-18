@@ -2,7 +2,7 @@
 use filesort::{desktop, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{collections::HashSet, mem::size_of, os::windows::ffi::OsStrExt, ptr::null_mut};
+use std::{collections::HashMap, mem::size_of, os::windows::ffi::OsStrExt, ptr::null_mut};
 use tauri::{
     DragDropEvent, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
@@ -402,22 +402,18 @@ fn icon(item: &desktop::Entry) -> Option<Vec<u8>> {
     Some(data)
 }
 #[tauri::command]
-pub async fn box_icons(window: WebviewWindow, ids: Vec<String>) -> Result<Vec<(String, Vec<u8>)>> {
-    if !window.label().starts_with("box-") || ids.len() > 64 {
+pub async fn box_icons(
+    window: WebviewWindow,
+    ids: Vec<String>,
+    stamps: Vec<String>,
+) -> Result<Vec<(String, Vec<u8>)>> {
+    if !window.label().starts_with("box-") || ids.len() > 64 || ids.len() != stamps.len() {
         return Err(ERR);
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        let ids: HashSet<_> = ids.into_iter().collect();
-        let cat = desktop::inventory()?;
-        Ok(cat
-            .items
-            .into_iter()
-            .filter(|i| ids.contains(&i.id) && i.state == "available" && i.kind != "webLinks")
-            .filter_map(|i| icon(&i).map(|png| (i.id, png)))
-            .collect())
-    })
-    .await
-    .map_err(|_| ERR)?
+    let wanted: HashMap<_, _> = ids.into_iter().zip(stamps).collect();
+    tauri::async_runtime::spawn_blocking(move || desktop::icons(wanted, icon))
+        .await
+        .map_err(|_| ERR)?
 }
 
 use filesort::snap::{offset, Edges};

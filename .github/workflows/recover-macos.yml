@@ -1,5 +1,10 @@
 name: Recover macOS arm64 package
 on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -34,8 +39,14 @@ jobs:
           test "v$(node -p 'require("./tauri.conf.json").version')" = "$TAG"
           test "$(git describe --tags --exact-match HEAD)" = "$TAG"
           git rev-parse HEAD
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$GITHUB_REF" = "refs/tags/$TAG"
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          fi
           node scripts/check.cjs
           node tests/messages.cjs
+          if test -f tests/box-sync.cjs; then node tests/box-sync.cjs; fi
+          if test -f tests/arm-capacity.cjs; then node tests/arm-capacity.cjs; fi
           if test -f tests/idle.cjs; then node tests/idle.cjs; fi
           if test -f tests/scheduler.cjs; then node tests/scheduler.cjs; fi
           for x in ui/*.js; do node --check "$x"; done

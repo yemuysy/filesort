@@ -3,6 +3,7 @@ use crate::{hidden, link, Result};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
 };
@@ -30,10 +31,13 @@ pub struct Catalog {
     pub skipped: usize,
 }
 fn digest(s: &str) -> String {
-    Sha256::digest(s.as_bytes())
-        .iter()
-        .map(|v| format!("{v:02x}"))
-        .collect()
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for b in Sha256::digest(s.as_bytes()) {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 15) as usize] as char);
+    }
+    out
 }
 fn kind(p: &Path, dir: bool) -> &'static str {
     if dir {
@@ -137,7 +141,10 @@ fn entry(path: PathBuf, public: bool) -> Result<Option<Entry>> {
         path,
     }))
 }
-fn read_roots(roots: &[(bool, PathBuf)]) -> Result<Catalog> {
+fn read_roots(
+    roots: &[(bool, PathBuf)],
+    wanted: Option<&HashMap<String, String>>,
+) -> Result<Catalog> {
     let mut out = Catalog::default();
     let mut read = false;
     for (public, root) in roots {
@@ -150,10 +157,18 @@ fn read_roots(roots: &[(bool, PathBuf)]) -> Result<Catalog> {
             if out.items.len() >= 5000 {
                 return Err("deskLimit");
             }
-            match file
-                .map_err(|_| "deskUnavailable")
-                .and_then(|f| entry(f.path(), *public))
-            {
+            match file.map_err(|_| "deskUnavailable").and_then(|f| {
+                // The caller provides opaque IDs, never paths. Filter names first,
+                // before reading file attributes or invoking the Shell link loader.
+                if let Some(ids) = wanted {
+                    let name = f.file_name();
+                    let name = name.to_str().ok_or("deskUnavailable")?;
+                    if !ids.contains_key(&desktop_id(*public, name)) {
+                        return Ok(None);
+                    }
+                }
+                entry(f.path(), *public)
+            }) {
                 Ok(Some(item)) => out.items.push(item),
                 Ok(None) => (),
                 Err(_) => out.skipped += 1,
@@ -163,30 +178,85 @@ fn read_roots(roots: &[(bool, PathBuf)]) -> Result<Catalog> {
     if !read {
         return Err("deskUnavailable");
     }
-    out.items.sort_by_cached_key(|i| i.name.to_lowercase());
+    if wanted.is_none() {
+        out.items.sort_by_cached_key(|i| i.name.to_lowercase());
+    }
     Ok(out)
 }
-pub fn inventory() -> Result<Catalog> {
+fn roots() -> Vec<(bool, PathBuf)> {
     let mut roots = Vec::new();
     if let Some(p) = dirs::desktop_dir() {
         roots.push((false, p))
     }
-    #[cfg(windows)]
-    let _com = win::Apartment::new();
     #[cfg(windows)]
     if let Some(p) = win::public_desktop() {
         if !roots.iter().any(|(_, root)| root == &p) {
             roots.push((true, p))
         }
     }
-    let catalog = read_roots(&roots)?;
+    roots
+}
+pub fn inventory() -> Result<Catalog> {
+    #[cfg(windows)]
+    let _com = win::Apartment::new();
+    let catalog = read_roots(&roots(), None)?;
     #[cfg(windows)]
     let catalog = {
-        let mut result = references::extend(catalog);
+        let mut result = references::extend(catalog, None);
         result.items.push(recycle::entry());
         result
     };
     Ok(catalog)
+}
+#[cfg(any(windows, test))]
+fn requested_icons<T>(
+    items: Vec<Entry>,
+    mut remaining: HashMap<String, String>,
+    mut icon: impl FnMut(&Entry) -> Option<T>,
+) -> Vec<(String, T)> {
+    items
+        .into_iter()
+        .filter_map(|item| {
+            if item.state != "available"
+                || item.kind == "webLinks"
+                || remaining.get(&item.id) != Some(&item.stamp)
+            {
+                return None;
+            }
+            remaining.remove(&item.id);
+            icon(&item).map(|image| (item.id, image))
+        })
+        .collect()
+}
+
+/// Select only entries known to the desktop or explicitly added to FileSort.
+/// Recheck their current target and stamp before invoking the icon provider.
+#[cfg(windows)]
+pub fn icons<T>(
+    wanted: HashMap<String, String>,
+    icon: impl FnMut(&Entry) -> Option<T>,
+) -> Result<Vec<(String, T)>> {
+    if wanted.len() > 64 {
+        return Err("deskLimit");
+    }
+    if wanted.is_empty() {
+        return Ok(vec![]);
+    }
+    let _com = win::Apartment::new();
+    let bin = wanted.contains_key(&recycle::id());
+    let mut catalog = if bin && wanted.len() == 1 {
+        Catalog::default()
+    } else {
+        let mut catalog = read_roots(&roots(), Some(&wanted))?;
+        if catalog.items.len() < wanted.len() - usize::from(bin) {
+            catalog = references::extend(catalog, Some(&wanted));
+        }
+        catalog
+    };
+    if bin {
+        catalog.items.push(recycle::entry());
+    }
+    Ok(requested_icons(catalog.items, wanted, icon))
 }
 impl Catalog {
     fn resolve(&self, id: &str, stamp: &str, reveal: bool) -> Result<&Path> {
@@ -360,7 +430,7 @@ mod tests {
         fs::write(a.join("notes.pdf"), "fixture").unwrap();
         fs::create_dir(b.join("照片")).unwrap();
         let roots = vec![(false, a.clone()), (true, b.clone())];
-        let cat = read_roots(&roots).unwrap();
+        let cat = read_roots(&roots, None).unwrap();
         assert_eq!(cat.items.len(), 5);
         let links: Vec<_> = cat.items.iter().filter(|i| i.kind == "apps").collect();
         assert_eq!(links.len(), 2);
@@ -371,7 +441,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&first.path).unwrap(), "fixture");
         fs::write(&first.path, "replacement").unwrap();
         assert_eq!(
-            read_roots(&roots)
+            read_roots(&roots, None)
                 .unwrap()
                 .resolve(&first.id, &first.stamp, false),
             Err("deskChanged")
@@ -382,12 +452,53 @@ mod tests {
         assert!(!serde_json::to_string(&cat).unwrap().contains("path"));
     }
     #[test]
+    fn icon_selection_keeps_stable_ids_and_ignores_stale_or_unrequested_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let pubdir = tempfile::tempdir().unwrap();
+        for base in [dir.path(), pubdir.path()] {
+            fs::write(base.join("same 文件.txt"), "v1").unwrap();
+            fs::write(base.join("site.url"), "fixture").unwrap();
+        }
+        let roots = [
+            (false, dir.path().to_owned()),
+            (true, pubdir.path().to_owned()),
+        ];
+        let id = desktop_id(false, "same 文件.txt");
+        let old: String = Sha256::digest("false:same 文件.txt".as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(id, old);
+        let wanted = read_roots(&roots, None)
+            .unwrap()
+            .items
+            .into_iter()
+            .filter(|e| !e.public)
+            .map(|e| (e.id, e.stamp))
+            .collect::<HashMap<_, _>>();
+        let filtered = || read_roots(&roots, Some(&wanted)).unwrap().items;
+        assert_eq!(filtered().len(), 2);
+        let selected = requested_icons(filtered(), wanted.clone(), |e| Some(e.name.clone()));
+        assert_eq!(selected, [(id, "same 文件.txt".into())]);
+        fs::write(dir.path().join("same 文件.txt"), "new contents").unwrap();
+        assert!(requested_icons(filtered(), wanted.clone(), |_| Some(())).is_empty());
+        let mut rows = filtered();
+        for e in &mut rows {
+            e.state = "unchecked";
+        }
+        let stamps = rows
+            .iter()
+            .map(|e| (e.id.clone(), e.stamp.clone()))
+            .collect();
+        assert!(requested_icons(rows, stamps, |_| Some(())).is_empty());
+    }
+    #[test]
     fn missing_and_empty_desktop() {
         let temp = tempfile::tempdir().unwrap();
         let mut roots = vec![(false, temp.path().join("absent"))];
-        assert!(read_roots(&roots).is_err());
+        assert!(read_roots(&roots, None).is_err());
         roots.push((true, temp.path().to_owned()));
-        let cat = read_roots(&roots).unwrap();
+        let cat = read_roots(&roots, None).unwrap();
         assert_eq!(cat.skipped, 1);
         assert!(cat.items.is_empty());
     }
@@ -455,6 +566,9 @@ pub mod references {
         }
         serde_json::from_slice(&fs::read(p).map_err(|_| "read")?).map_err(|_| "read")
     }
+    fn reference_id(s: &str) -> String {
+        digest(&format!("reference:{}", s.to_lowercase()))
+    }
     fn file(p: &Path) -> Result<Entry> {
         let s = p.to_str().ok_or("boxOnly")?;
         let bytes = s.as_bytes();
@@ -473,12 +587,23 @@ pub mod references {
         }
         let mut item = entry(p.to_owned(), false)?.ok_or("boxOnly")?;
         item.external = true;
-        item.id = digest(&format!("reference:{}", s.to_lowercase()));
+        item.id = reference_id(s);
         Ok(item)
     }
-    pub(super) fn extend(mut catalog: Catalog) -> Catalog {
+    pub(super) fn extend(
+        mut catalog: Catalog,
+        wanted: Option<&HashMap<String, String>>,
+    ) -> Catalog {
         if let Ok(entries) = paths() {
             for path in entries.into_iter().take(5000) {
+                if let Some(ids) = wanted {
+                    if !path
+                        .to_str()
+                        .is_some_and(|s| ids.contains_key(&reference_id(s)))
+                    {
+                        continue;
+                    }
+                }
                 if let Ok(item) = file(&path) {
                     catalog.items.push(item)
                 }
@@ -541,12 +666,7 @@ pub mod references {
         let mut refs = paths()?;
         let len = refs.len();
         let ids: std::collections::HashSet<_> = ids.into_iter().collect();
-        refs.retain(|p| {
-            !ids.contains(&digest(&format!(
-                "reference:{}",
-                p.to_string_lossy().to_lowercase()
-            )))
-        });
+        refs.retain(|p| !ids.contains(&reference_id(&p.to_string_lossy())));
         if len != refs.len() {
             save(&refs)?;
         }

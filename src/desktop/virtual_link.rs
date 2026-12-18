@@ -158,4 +158,55 @@ mod tests {
         std::fs::write(&path, b"not a link").unwrap();
         assert_eq!(super::super::win::shortcut(&path), "unchecked");
     }
+    // Synthetic Windows links only. This reports selection and target validation
+    // costs, excluding PNG conversion, IPC and painting. No links are executed.
+    #[test]
+    #[ignore = "隔离目录计时 / isolated directory timing"]
+    fn selected_icon_targets() {
+        use super::super::{read_roots, requested_icons};
+        use std::{collections::HashMap, time::Instant};
+        let _apt = super::super::win::Apartment::new().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let roots = [(false, temp.path().to_path_buf())];
+        let pc = known(&FOLDERID_ComputerFolder).unwrap();
+        for n in 0..38 {
+            let path = temp.path().join(format!("fixture-{n:02}.lnk"));
+            unsafe {
+                let link: IShellLinkW =
+                    CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+                link.SetIDList(pc.0).unwrap();
+                let file: IPersistFile = link.cast().unwrap();
+                file.Save(&HSTRING::from(path.as_os_str()), true).unwrap();
+            }
+        }
+        let source = read_roots(&roots, None).unwrap();
+        assert_eq!(source.items.len(), 38);
+        assert!(source.items.iter().all(|e| e.state == "available"));
+        for count in [1usize, 8, 38] {
+            let wanted = source
+                .items
+                .iter()
+                .take(count)
+                .map(|e| (e.id.clone(), e.stamp.clone()))
+                .collect::<HashMap<_, _>>();
+            let mut timings = [Vec::new(), Vec::new()];
+            for round in 0..100 {
+                for n in [round % 2, 1 - round % 2] {
+                    let start = Instant::now();
+                    let entries = read_roots(&roots, (n == 1).then_some(&wanted))
+                        .unwrap()
+                        .items;
+                    assert_eq!(entries.len(), if n == 0 { 38 } else { count });
+                    let selected = requested_icons(entries, wanted.clone(), |_| Some(()));
+                    timings[n].push(start.elapsed().as_micros());
+                    assert_eq!(selected.len(), count);
+                    assert!(selected.iter().all(|(id, _)| wanted.contains_key(id)));
+                }
+            }
+            for t in &mut timings {
+                t.sort_unstable();
+            }
+            println!("items={count} n=100 full_p50_us={} selected_p50_us={} full_p95_us={} selected_p95_us={}",timings[0][49],timings[1][49],timings[0][94],timings[1][94]);
+        }
+    }
 }

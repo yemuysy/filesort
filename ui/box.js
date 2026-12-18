@@ -197,24 +197,65 @@
   }
   // A slot belongs to a particular membership and stamp. Moving an item out
   // and back in must not let an old Shell reply populate the new slot.
-  function releaseIcons(refreshBin) {
-    const live = new Map(rows.filter((i) => i.state === 'available').map((i) => [i.id, i]));
+  function releaseIcons(refreshBin, candidates = rows) {
+    const live = new Map(candidates.filter((i) => i.state === 'available').map((i) => [i.id, i]));
     for (const map of [cache, pendingIcons]) {
       for (const [id, slot] of map) {
         const item = live.get(id);
         if (!item || item.stamp !== slot.stamp || (refreshBin && item.kind === 'recycleBin')) {
           map.delete(id);
+          if (map === cache) {
+            const b = grid.querySelector('[data-id="' + id + '"]');
+            if (b && b.firstElementChild !== b.lastElementChild) {
+              const mark = document.createElement('i');
+              mark.textContent = Array.from(b.lastElementChild.textContent)[0]?.toUpperCase() || '•';
+              b.firstElementChild.replaceWith(mark);
+            }
+          }
         }
       }
     }
   }
+  // Small boxes use one batch. For long boxes, binary-search the natural grid
+  // rows and retain one nearby row above and below the viewport for scrolling.
+  function iconRows() {
+    if (grid.hidden) return [];
+    if (rows.length <= 64) return rows;
+    const bounds = grid.getBoundingClientRect();
+    if (!bounds.height) return [];
+    function boundary(past) {
+      let lo = 0, hi = rows.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (past(grid.children[mid].getBoundingClientRect())) hi = mid;
+        else lo = mid + 1;
+      }
+      return lo;
+    }
+    return rows.slice(
+      boundary((r) => r.bottom > bounds.top - 96),
+      boundary((r) => r.top >= bounds.bottom + 96),
+    );
+  }
+  let iconPass = 0, scrollTimer;
+  function viewportChanged() {
+    if (rows.length <= 64 || grid.hidden || scrollTimer) return;
+    scrollTimer = setTimeout(() => {
+      scrollTimer = undefined;
+      if (rows.length > 64 && !grid.hidden) icons();
+    }, 32);
+  }
+  grid.addEventListener('scroll', viewportChanged, { passive: true });
+  if (window.ResizeObserver) new ResizeObserver(viewportChanged).observe(grid);
   async function icons() {
-    const currentRows = rows;
-    const todo = rows.filter((i) =>
+    const pass = ++iconPass;
+    const visible = iconRows();
+    if (visible !== rows) releaseIcons(false, visible);
+    const todo = visible.filter((i) =>
       i.state === 'available' && !cache.has(i.id) && !pendingIcons.has(i.id));
     for (let start = 0; start < todo.length; start += 64) {
       const batch = todo.slice(start, start + 64);
-      if (currentRows !== rows) return;
+      if (pass !== iconPass) return;
       const requests = new Map();
       for (const i of batch) {
         if (cache.has(i.id) || pendingIcons.has(i.id)) continue;
@@ -224,7 +265,10 @@
       }
       if (!requests.size) continue;
       try {
-        const files = await invoke('box_icons', { ids: [...requests.keys()] });
+        const files = await invoke('box_icons', {
+          ids: [...requests.keys()],
+          stamps: Array.from(requests.values(), (slot) => slot.stamp),
+        });
         for (const [id, data] of files) {
           const slot = requests.get(id);
           if (!slot || pendingIcons.get(id) !== slot) continue;
@@ -243,7 +287,7 @@
       }
     }
   }
-  function tile(i, n) {
+  function tile(i) {
     const b = document.createElement('button'),
       mark = document.createElement('i'),
       name = document.createElement('span');
@@ -280,9 +324,12 @@
         e.preventDefault();
         tools(i);
       }
-      if (e.altKey && e.key === 'ArrowLeft' && n > 0) transfer(i, key, rows[n - 1].id);
-      if (e.altKey && e.key === 'ArrowRight' && n < rows.length - 1)
-        transfer(i, key, rows[n + 2]?.id);
+      if (!e.altKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      e.preventDefault();
+      const n = rows.findIndex((row) => row.id === i.id);
+      if (n < 0) return;
+      if (e.key === 'ArrowLeft' && n > 0) transfer(i, key, rows[n - 1].id);
+      if (e.key === 'ArrowRight' && n < rows.length - 1) transfer(i, key, rows[n + 2]?.id);
     };
     function clear(d) {
       if (drag !== d) return;
@@ -386,9 +433,50 @@
       a.name === b.name && a.kind === b.kind && a.public === b.public &&
       a.external === b.external;
   }
+  // Keep unchanged buttons connected. Recreating or moving the active button
+  // can release native pointer capture before the Windows drag watcher returns.
+  function reconcile(previous, sameLanguage) {
+    const selected = document.activeElement;
+    const selectedId = selected?.dataset?.id;
+    if (!rows.length || !previous.length || !sameLanguage) {
+      drag?.cancel();
+      grid.replaceChildren(...rows.map(tile));
+      if (!rows.length) {
+        const hint = document.createElement('p');
+        hint.textContent = t('boxEmpty');
+        grid.append(hint);
+      }
+    } else {
+      const reusable = new Map(previous.map((row, n) => [row.id, { row, node: grid.children[n] }]));
+      const nodes = rows.map((row) => {
+        const old = reusable.get(row.id);
+        if (!old || !sameRow(row, old.row)) return tile(row);
+        reusable.delete(row.id);
+        return old.node;
+      });
+      for (const { node } of reusable.values()) {
+        if (drag?.owner === node) drag.cancel();
+        node.remove();
+      }
+      // Place siblings on either side of one stationary drag or focus target.
+      const pinned = nodes.indexOf(drag?.owner ?? selected);
+      for (let i = pinned - 1; i >= 0; --i) {
+        if (nodes[i].nextElementSibling !== nodes[i + 1])
+          grid.insertBefore(nodes[i], nodes[i + 1]);
+      }
+      for (let i = pinned + 1; i < nodes.length; ++i) {
+        const current = i ? nodes[i - 1].nextElementSibling : grid.firstElementChild;
+        if (current !== nodes[i]) grid.insertBefore(nodes[i], current);
+      }
+    }
+    if (selectedId && document.activeElement !== selected)
+      grid.querySelector('[data-id="' + selectedId + '"]')?.focus();
+  }
   function render(data) {
     const refreshed = revision !== data.revision;
-    const keepNodes = loaded && lang === data.lang && rows.length === data.rows.length &&
+    const previous = rows;
+    const sameLanguage = loaded && lang === data.lang;
+    const keepNodes = sameLanguage && rows.length === data.rows.length &&
       rows.every((r, i) => sameRow(r, data.rows[i]) && !(refreshed && r.kind === 'recycleBin'));
     if (targetWarning && !data.rows.some((row) => sameRow(targetWarning, row))) {
       clearTimeout(timer);
@@ -419,14 +507,7 @@
     label($('add'), t('boxAdd'));
     $('close').textContent = t('close');
     folded(localStorage.getItem('boxFold.' + key) === 'true');
-    const selected = document.activeElement?.dataset?.id;
-    grid.replaceChildren(...rows.map(tile));
-    if (!rows.length) {
-      const hint = document.createElement('p');
-      hint.textContent = t('boxEmpty');
-      grid.append(hint);
-    }
-    if (selected) grid.querySelector('[data-id="' + selected + '"]')?.focus();
+    reconcile(previous, sameLanguage);
     icons();
     window.rememberBox();
   }
@@ -440,6 +521,7 @@
     const f = !grid.hidden;
     localStorage.setItem('boxFold.' + key, String(f));
     folded(f);
+    icons();
   };
   $('name').title = t('boxHint');
   $('name').onpointerdown = (e) => {

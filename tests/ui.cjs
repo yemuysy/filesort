@@ -74,7 +74,12 @@ try {
     );
     if (p.status !== 0 || !p.stdout.includes('data-qa="pass"'))
       throw Error(key + ' ' + (p.error || p.stdout?.match(/data-qa="[^"]+"/)?.[0] || p.stderr));
-    console.log('OK', key);
+    if (key.includes('slider')) {
+      const start = p.stdout.match(/data-visible-start="(\d+)"/)?.[1];
+      const end = p.stdout.match(/data-visible-end="(\d+)"/)?.[1];
+      if (!start || !end) throw Error('缺少图标计数 / Missing icon counts');
+      console.log('OK', key, 'icons / 图标', start, end);
+    } else console.log('OK', key);
   }
 } finally {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 });
