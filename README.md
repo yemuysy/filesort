@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · English · MIT
 
-A local Rust and Tauri desktop utility for reviewing downloads, screenshots and exported chat attachments. Optional previews work while the app is open. Moving files always requires confirmation. Use the sidebar to switch languages. FileSort remembers the choice and follows the system appearance.
+A local Rust and Tauri desktop utility for reviewing downloads, screenshots and exported chat attachments. Optional previews work while the app is open. Moving files always requires confirmation. Choose your language in Settings. FileSort remembers the choice and follows the system appearance.
 
 <!-- gallery -->
 
@@ -13,6 +13,14 @@ A local Rust and Tauri desktop utility for reviewing downloads, screenshots and 
 ![Preview duplicates and name conflicts](docs/screenshots/en/overview.png)
 
 App interface shown with sample data.
+
+## Settings
+
+![Language, rendering and background options on Windows](docs/screenshots/en/settings.png)
+
+Use **Settings…** at the bottom of the sidebar or press Ctrl + comma on Windows and Linux. On macOS use the app menu or Command + comma. Language changes save immediately. Your previous preferences carry over. Press Esc to close Settings. Box opacity, placement and per-task options stay with their respective controls.
+
+On Windows, **Use software rendering** is off by default. Quit FileSort from the tray and reopen it to apply changes. The option affects FileSort only. In an isolated test the graphics process committed less memory with little change in resident memory. Results vary by device. Turn it off and restart if dragging slows down, CPU usage increases or visuals break. If the interface is unavailable, fully quit and rename `%LOCALAPPDATA%\FileSort\software-rendering-v1` before restarting. External browser launch arguments take precedence when detected.
 
 ## Review original paths before undoing moves
 
@@ -28,7 +36,7 @@ Open **Desktop** in the sidebar and choose **New box**. Drag one or more shortcu
 
 - Double-click a title or use **…** to rename. Drag the title to move a box or the edges to resize. Hold Shift to bypass snapping to other boxes and screen edges. Background transparency ranges from 0% to 90% and defaults to 58%. Up to 12 boxes can be open at once.
 - The **Background & context menu** switches start off. With **Keep running in the tray after closing** enabled, × hides the main window. Click the tray icon to return or right-click to create a box or **Quit FileSort**. Your boxes, positions, contents and transparency stay saved.
-- In **Desktop → Background & context menu**, turn on **Show desktop icons with FileSort**. This new option defaults to off, including on upgrades. When an open box contains desktop items, FileSort temporarily hides the Windows icon layer and shows loose items such as Recycle Bin and shortcuts in lightweight native windows. Dragging a loose icon changes only the FileSort layout. Double-click or press Enter to open it, or right-click for the menu. Drag one desktop file into a box at a time. Use Explorer or **+** for multiple items. You can drag the Recycle Bin into a box, or use the box menu to add it. Open it to browse its contents. Moving its icon out of a box or closing the box never empties it. Other virtual system icons stay outside boxes.
+- In **Settings → Background & context menu**, turn on **Show desktop icons with FileSort**. This new option defaults to off, including on upgrades. When an open box contains desktop items, FileSort temporarily hides the Windows icon layer and shows loose items such as Recycle Bin and shortcuts in lightweight native windows. Dragging a loose icon changes only the FileSort layout. Double-click or press Enter to open it, or right-click for the menu. Drag one desktop file into a box at a time. Use Explorer or **+** for multiple items. You can drag the Recycle Bin into a box, or use the box menu to add it. Open it to browse its contents. Moving its icon out of a box or closing the box never empties it. Other virtual system icons stay outside boxes.
 - Sorting in Windows affects the original Windows layout. FileSort leaves files, file attributes, Auto arrange and grid alignment alone. Disable this option, close the last box containing desktop items or quit to return to Windows icons. If the recovery guard fails to start or there is too little screen space, this mode stops. A lightweight guard attempts to restore system icons after an unexpected exit. If the entire process tree is terminated, reopen FileSort with the layer enabled and quit normally, or use **View → Show desktop icons** on the Windows desktop.
 - Desktop shortcuts to **This PC and installed packaged apps** work in boxes. If Windows provides no file path, FileSort checks the exact This PC shell identity or verifies the app identifier, current user registration and target identity. This fallback requires a shortcut without extra arguments. Unknown targets remain marked “Target unverified”. Only an explicit open action launches a shortcut. Existing box entries need no reimport.
 - When the Desktop page is idle, opening FileSort from a box or returning via the tray rechecks shortcuts. If the desktop cannot be read, the last list stays visible. Select **Refresh** to try again. Rechecking does not launch apps or change the files.
@@ -78,7 +86,7 @@ The browser test uses simulated IPC and synthetic data. Rust tests use temporary
 
 ## Updates and recovery
 
-Open **Version & updates** in the sidebar to check stable releases on demand. The Windows x64 portable updater checks the archive against the SHA-256 digest published by GitHub. The digest is not a code signature. Finish active tasks, close the app, check the destination and type YES to replace the executable. Extract a full release separately when dependencies change.
+Open **Settings → Version & updates** to check stable releases on demand. The Windows x64 portable updater checks the archive against the SHA-256 digest published by GitHub. The digest is not a code signature. Finish active tasks, close the app, check the destination and type YES to replace the executable. Extract a full release separately when dependencies change.
 
 The previous executable is kept under Versions. Select Restore previous in the version dialog. If startup fails, exit all instances, save the current executable separately and copy the desired version back under its original filename. Rollback covers the main binary only. User files and settings are separate. No rollback exists on a fresh install.
 

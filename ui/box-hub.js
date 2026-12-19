@@ -376,6 +376,7 @@ window.boxHub = (() => {
       enabled = !!info.windows;
       $('boxMenu').hidden = $('boxPrefs').hidden = !enabled;
       if (!enabled) return;
+      if ($('appSettings').open) graphicsMode();
       if (view === 'desktop') desk.render();
       // Only on an explicit reopen, never on focus changes or an idle timer.
       window.refreshFileSortDesktop = () => {

@@ -510,50 +510,71 @@ document.addEventListener('keydown', (e) => {
   if (key === 'r' && !setup()) $('refresh').click();
 });
 document.querySelectorAll('[data-icon]').forEach((n) => icon(n, n.dataset.icon));
-$('lang').onchange = () => {
-  localStorage.setItem('locale', $('lang').value);
-  translate();
-};
-$('lang').value = localStorage.getItem('locale') || 'auto';
-translate();
 
-;(()=>{
- if(!window.__TAURI__?.core?.invoke)return;
- const messages={
- label:['版本与更新','Version & updates'],current:['当前版本','Current version'],latest:['最新稳定版','Latest stable release'],check:['检查更新','Check for updates'],open:['下载并校验','Download & verify'],rollback:['回退上版','Restore previous'],close:['关闭','Close'],checking:['正在访问 GitHub…','Contacting GitHub…'],error:['无法检查或启动更新，请检查网络或访问发布页。','Unable to check or start the update. Check your connection or visit Releases.'],none:['已是最新版本','Up to date'],manual:['仅在点击检查时连接 GitHub。可复制下方地址查看完整安装包。','Only contacts GitHub on request. Copy the URL below for full packages.'],tip:['Windows 便携版只更换主程序，请先完成正在进行的任务。在新窗口中核对路径，退出本程序后输入 YES 确认。其他依赖变化请下载完整包。','The Windows portable updater replaces only the executable. Finish active tasks, check the path in the new window, quit the app and type YES. Use the full package for dependency changes.'],confirm:['继续打开版本管理窗口？','Open the version manager?'],started:['请在版本管理窗口继续。','Continue in the version manager window.']};
- const zh=()=>document.documentElement.lang.startsWith('zh');
- const vt=k=>messages[k][zh()?0:1];
- const make=(tag,txt)=>{let e=document.createElement(tag);e.textContent=txt||'';return e};
- const btn=(key,f)=>{let e=make('button',vt(key));e.type='button';e.onclick=f;return e};
- const invoke=window.__TAURI__.core.invoke;
- const entry=btn('label',open);
- entry.id='versionButton';
- const foot=document.querySelector('aside footer, aside .bottom');
- if(!foot)return;
- foot.append(entry);
- new MutationObserver(()=>entry.textContent=vt('label')).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
- async function open(){
- const dlg=make('dialog');dlg.id='releaseWindow';dlg.setAttribute('aria-label',vt('label'));
- const text=make('p',vt('manual')),result=make('p'),actions=make('div'),close=btn('close',()=>dlg.close());
- result.setAttribute('role','status');dlg.append(make('h2',vt('label')),text,result,actions,close);document.body.append(dlg);dlg.onclose=()=>dlg.remove();dlg.showModal();
- try{
- const meta=await invoke('release_info',{check:false});
- const url=make('code','https://github.com/'+meta.repo+'/releases');
- text.before(make('p',vt('current')+'  '+meta.version));text.after(url);
- async function run(rollback,version){
- if(!confirm(vt('confirm')+'\n'+vt('tip')))return;
- try{await invoke('release_task',{rollback,zh:zh(),version});result.textContent=vt('started');actions.replaceChildren()}catch{result.textContent=vt('error')}
- }
- const check=btn('check',async()=>{
- result.textContent=vt('checking');check.disabled=true;
- try{
- let v=await invoke('release_info',{check:true});
- result.textContent=(v.newer?vt('latest'):vt('none'))+'  '+v.latest+(meta.windows&&v.bytes?' · '+(v.bytes/1048576).toFixed(1)+' MiB':'')+'\n'+v.notes;
- if(v.newer&&meta.windows&&v.bytes){actions.prepend(btn('open',()=>run(false,v.latest)));check.remove()}
- }catch{result.textContent=vt('error')}finally{check.disabled=false}
- });
- actions.append(check);
- if(meta.windows){result.before(make('p',vt('tip')));actions.append(btn('rollback',()=>run(true,'')))}
- }catch{result.textContent=vt('error')}
- }
-})();
+const macSettings = navigator.platform?.startsWith('Mac') && !!window.__TAURI__;
+let savedPreference='auto';
+try {
+  const value=localStorage.getItem('locale');
+  if (['zh','en','auto'].includes(value)) savedPreference=value;
+} catch { /* Initial system language is still available. */ }
+function syncSettingsLanguage() {
+  if (macSettings) invoke('settings_language',{zh:lang===0}).catch(()=>{$('openSettings').hidden=false;});
+}
+let graphicsBusy=false;
+async function graphicsMode(on=null){
+  if(!window.boxHub?.enabled||graphicsBusy)return;
+  const field=$('software');
+  graphicsBusy=true;
+  $('graphics').hidden=false;
+  field.disabled=true;
+  say('prefAlert','');
+  try{
+    const prefs=await invoke('graphics_mode',{on});
+    field.checked=prefs.saved;
+    field.disabled=prefs.managed;
+    const message=prefs.managed?'softwareManaged':prefs.saved!==prefs.requested?'softwarePending':null;
+    if(message)$('graphicsState').dataset.t=message;
+    else delete $('graphicsState').dataset.t;
+    say('graphicsState',message?t(message):'');
+  }catch{
+    if(on!==null){field.checked=!on;field.disabled=false;}
+    say('prefAlert',t('boxSettingFailed'));
+  }finally{
+    graphicsBusy=false;
+    if(on!==null&&$('appSettings').open&&!document.querySelector('#deskDialog[open]'))field.focus();
+  }
+}
+$('software').onchange=()=>graphicsMode($('software').checked);
+window.showLocalSettings=()=>{
+  if(document.querySelector('dialog[open]'))return;
+  say('prefAlert','');
+  $('appSettings').showModal();
+  graphicsMode();
+};
+$('openSettings').onclick=window.showLocalSettings;
+$('openSettings').hidden=!!macSettings;
+document.addEventListener('keydown',e=>{
+  if(!macSettings && e.ctrlKey && e.key===',' && !e.altKey && !e.shiftKey && !e.isComposing){
+    e.preventDefault();window.showLocalSettings();
+  }
+});
+$('lang').onchange = (event) => {
+  try{localStorage.setItem('locale',$('lang').value);}
+  catch{
+    $('lang').value=savedPreference;
+    say('prefAlert',t('settingsSavedError'));
+    event.stopImmediatePropagation();
+    return;
+  }
+  savedPreference=$('lang').value;
+  say('prefAlert','');
+  translate();syncSettingsLanguage();
+};
+if(macSettings)window.addEventListener('storage',e=>{
+  if(e.key!=='locale'||!['auto','zh','en'].includes(e.newValue))return;
+  savedPreference=$('lang').value=e.newValue;
+  translate();syncSettingsLanguage();
+});
+$('lang').value=savedPreference;
+translate();
+syncSettingsLanguage();

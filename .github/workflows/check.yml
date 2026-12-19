@@ -28,6 +28,8 @@ jobs:
       - run: rustup default stable
       - run: node scripts/check.cjs
       - run: node --check ui/app.js
+      - run: node --check ui/settings.js
+      - run: node --check ui/updates.js
       - run: node --check ui/desk.js
       - run: node --check ui/box-hub.js
       - run: node --check ui/box.js

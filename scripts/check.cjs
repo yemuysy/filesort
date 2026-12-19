@@ -2,8 +2,8 @@ const fs=require('node:fs'), assert=require('node:assert/strict'),vm=require('no
 const read=f=>fs.readFileSync(f,'utf8');
 const v=JSON.parse(read('tauri.conf.json')).version;
 assert.equal(read('Cargo.toml').match(/^version\s*=\s*"([^"]+)/m)[1],v);
-assert.ok(read('ui/index.html').includes('<span>'+v+'</span>'));
-const js=read(fs.existsSync('ui/app.js')?'ui/app.js':'ui/main.js');
+for(const page of ['ui/index.html','ui/settings.html'])assert.ok(read(page).includes('<span>'+v+'</span>'), page);
+const js=read('ui/updates.js');
 const versionStrings=js.split('if(!window.__TAURI__?.core?.invoke)return;').pop().split('const zh=')[0];
 const dict=vm.runInNewContext(versionStrings+'\nmessages');
 assert.ok(Object.keys(dict).length>=10);

@@ -253,23 +253,28 @@ pub async fn box_action(
                     return Err("boxLimit");
                 }
                 let rect = place(&main, saved, n)?;
-                let w = WebviewWindowBuilder::new(app, label, WebviewUrl::App("box.html".into()))
-                    .title("FileSort")
-                    .drag_and_drop(false)
-                    .visible(false)
-                    .focused(false)
-                    .shadow(false)
-                    .transparent(true)
-                    .background_color(tauri::webview::Color(0, 0, 0, 0))
-                    .decorations(false)
-                    .skip_taskbar(true)
-                    .always_on_bottom(true)
-                    .resizable(true)
-                    .maximizable(false)
-                    .minimizable(false)
-                    .min_inner_size(240., 128.)
-                    .build()
-                    .map_err(|_| ERR)?;
+                let builder =
+                    WebviewWindowBuilder::new(app, label, WebviewUrl::App("box.html".into()))
+                        .title("FileSort")
+                        .drag_and_drop(false)
+                        .visible(false)
+                        .focused(false)
+                        .shadow(false)
+                        .transparent(true)
+                        .background_color(tauri::webview::Color(0, 0, 0, 0))
+                        .decorations(false)
+                        .skip_taskbar(true)
+                        .always_on_bottom(true)
+                        .resizable(true)
+                        .maximizable(false)
+                        .minimizable(false)
+                        .min_inner_size(240., 128.);
+                let builder = if crate::graphics::software() {
+                    builder.additional_browser_args(crate::graphics::SOFTWARE)
+                } else {
+                    builder
+                };
+                let w = builder.build().map_err(|_| ERR)?;
                 if let Err(e) = apply(&w, rect) {
                     let _ = w.destroy();
                     return Err(e);

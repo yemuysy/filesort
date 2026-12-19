@@ -10,6 +10,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'filesort-test-'));
 try {
   for (const x of [
     'app.js',
+    'updates.js',
     'memory.js',
     'messages.js',
     'style.css',

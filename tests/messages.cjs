@@ -13,7 +13,7 @@ for (const [id, pair] of Object.entries(messages)) {
   assert.deepEqual(slots(pair[0]), slots(pair[1]), id);
 }
 for (const m of (
-  src('index.html') +
+  src('index.html') + src('settings.html') + src('settings.js') +
   src('app.js') +
   src('desk.js') +
   src('box.js') +

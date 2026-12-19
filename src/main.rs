@@ -8,6 +8,8 @@ mod drag_out;
 #[cfg(windows)]
 mod drop_target;
 #[cfg(windows)]
+mod graphics;
+#[cfg(windows)]
 mod integration;
 #[cfg(windows)]
 mod layer_wake;
@@ -18,6 +20,8 @@ mod loose_tiles;
 mod memory;
 #[cfg(windows)]
 mod positions;
+#[cfg(target_os = "macos")]
+mod settings_menu;
 #[cfg(windows)]
 mod tray;
 mod versions;
@@ -228,11 +232,21 @@ fn main() {
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
     #[cfg(windows)]
+    {
+        let main = &mut context.config_mut().app.windows[0];
+        graphics::init(main.additional_browser_args.is_some());
+        if graphics::software() {
+            main.additional_browser_args = Some(graphics::SOFTWARE.into());
+        }
+    }
+    #[cfg(windows)]
     if integration::mode() != "normal" {
         context.config_mut().app.windows[0].visible = false;
     }
     tauri::Builder::default()
         .setup(move |_app| {
+            #[cfg(target_os = "macos")]
+            settings_menu::install(_app)?;
             #[cfg(windows)]
             {
                 instance.listen(_app.handle().clone());
@@ -243,6 +257,13 @@ fn main() {
         })
         .manage(Shared::default())
         .on_window_event(|window, event| {
+            #[cfg(target_os = "macos")]
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                use tauri::Manager;
+                if let Some(pref) = window.get_webview_window("settings") {
+                    let _ = pref.destroy();
+                }
+            }
             #[cfg(windows)]
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -268,6 +289,10 @@ fn main() {
             let _ = (window, event);
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(target_os = "macos")]
+            settings_menu::settings_language,
+            #[cfg(target_os = "macos")]
+            settings_menu::dismiss_settings,
             memory::webview_memory,
             versions::release_info,
             versions::release_task,
@@ -279,6 +304,8 @@ fn main() {
             integration::box_mode,
             #[cfg(windows)]
             integration::box_settings,
+            #[cfg(windows)]
+            graphics::graphics_mode,
             #[cfg(windows)]
             tray::tray_language,
             #[cfg(windows)]

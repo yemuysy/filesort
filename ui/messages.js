@@ -1,4 +1,12 @@
 const messages = {
+ softwareMode:['使用软件渲染','Use software rendering'],
+ softwareHint:['可减少图形进程的内存分配，拖动格子时可能增加 CPU 占用。完全退出后重新打开生效。','May reduce graphics memory allocations and use more CPU when moving boxes. Quit and reopen to apply.'],
+ softwarePending:['更改已保存。请从托盘完全退出，再重新打开 FileSort。','Change saved. Quit FileSort from the tray and reopen it.'],
+ softwareManaged:['渲染启动参数由外部配置管理。','External settings control the rendering options.'],
+ appPreferences:['设置…','Settings…'],
+ preferencesTitle:['FileSort 设置','FileSort Settings'],
+ finishPrefs:['完成','Done'],
+ settingsSavedError:['语言未保存，已保留原选择。请重试。','Couldn’t save the language. Your previous choice was kept. Try again.'],
  recycleBin:['回收站','Recycle Bin'],systemItem:['系统项目','System item'],
  boxAddBin:['添加回收站','Add Recycle Bin'],boxMoveBin:['将回收站移到此格子','Move Recycle Bin Here'],
  boxBinUnavailable:['回收站暂时不可用。请刷新桌面后重试。','Recycle Bin is unavailable. Refresh the desktop and try again.'],

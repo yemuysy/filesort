@@ -798,7 +798,6 @@ tr.pick {
   outline-offset: -2px;
 }
 
-#versionButton{display:block;margin:6px auto 0;padding:4px 7px;min-height:23px;border:none;font:inherit;font-size:12px;color:var(--accent,#1564c8);border-radius:6px;background:transparent;cursor:pointer}
 #releaseWindow{color:CanvasText;background:Canvas;border:1px solid GrayText;border-radius:15px;padding:23px;width:min(470px,85vw);max-height:85vh;overflow:auto}
 #releaseWindow p,#releaseWindow code{font-size:13px;line-height:1.55;display:block;white-space:pre-line;max-height:155px;overflow:auto;overflow-wrap:anywhere;margin:12px 0;color:inherit;user-select:text}
 #releaseWindow button{color:ButtonText;background:ButtonFace;padding:6px 11px;margin:4px 7px 4px 0;font-size:13px;border-radius:9px;cursor:pointer;border:1px solid GrayText}
@@ -806,5 +805,46 @@ tr.pick {
 
 #mapping{width:min(62%,340px);min-width:0;padding:6px 9px;border-radius:6px;border:1px solid var(--line);background:var(--body);color:var(--fg);font:inherit}
 #autoOption{margin:14px 0 0;display:flex;align-items:center;gap:14px;color:var(--muted)}
+#autoOption span{flex:none}
+#schedule{width:auto;max-width:65%}
 #pauseAuto{align-self:flex-start;flex-shrink:0;margin:5px 0;color:var(--accent)}
 #customField[hidden]{display:none}
+
+#appSettings,body.settingsOnly {
+  padding:22px;
+  color:var(--fg);
+  background:var(--panel);
+}
+#appSettings {width:min(440px,94vw);max-height:92vh;overflow:auto}
+body.settingsOnly {display:block;overflow:auto;min-width:0;min-height:0;margin:0;box-sizing:border-box}
+.preferenceForm h2 {margin:0 0 16px;font-size:19px;font-weight:620;letter-spacing:-.3px}
+.prefLanguage,#prefLinks,.prefEnd {display:flex;align-items:center;gap:10px;justify-content:space-between}
+.prefLanguage {padding:12px 14px;background:var(--body);border:1px solid var(--line);border-radius:10px}
+.prefLanguage label {font-size:14px;margin:0;display:flex;align-items:center;gap:8px;font-weight:500}
+.prefLanguage select {width:46%;min-width:120px}
+.prefEnd .version {display:flex;align-items:center;gap:8px;margin:0}
+#prefAlert {font-size:13px;color:var(--warn);margin:10px 2px}
+#prefAlert:empty {display:none}
+#prefLinks {flex-direction:column;align-items:stretch;gap:0;margin:10px 0 18px;background:var(--body);border:1px solid var(--line);border-radius:10px}
+#prefLinks button {background:transparent;border:0;border-radius:0;outline-offset:-3px}
+#prefLinks button:not([hidden]) + button {border-top:1px solid var(--line)}
+#prefLinks button:first-child,#prefLinks button[hidden] + button {border-radius:9px 9px 0 0}
+#prefLinks button:last-child {border-bottom-left-radius:9px;border-bottom-right-radius:9px}
+#prefLinks button {color:var(--accent);width:100%;display:flex;justify-content:flex-start;min-height:36px;align-items:center;text-align:left;font-size:14px;padding:7px 14px;margin:0;gap:8px}
+#prefLinks button:hover {background:var(--hover)}
+#prefLinks button::after {content:'›';font-size:18px;line-height:1;margin-left:auto}
+#prefLinks button[hidden]{display:none}
+#openSettings {padding-inline:8px}
+#openSettings[hidden] {display:none}
+#releaseWindow {max-height:89vh;overflow:auto}
+#graphics {margin:12px 0;padding:12px 14px;background:var(--body);border-radius:10px;border:1px solid var(--line)}
+#graphics label{margin:0;display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:500}
+#graphics p {font-size:13px;line-height:1.5;margin-top:8px;color:var(--muted)}
+#graphics #graphicsState {color:var(--fg)}
+#graphicsState:empty {display:none}
+#graphics input {appearance:none;position:relative;width:36px;height:22px;border-radius:12px;flex:none;padding:0;margin:0;border:none;background:#757983;cursor:pointer}
+#graphics input::after {content:'';position:absolute;left:2px;top:2px;background:white;border-radius:50%;width:18px;height:18px}
+#graphics input:checked {background:#0866da}
+#graphics input:checked::after {left:16px}
+#graphics input:disabled {opacity:.55;cursor:default}
+@media(forced-colors:active){#graphics input{appearance:auto}#graphics input::after{display:none}}

@@ -94,6 +94,10 @@ window.__TAURI__ = {
   core: {
     invoke: async (cmd, args) => {
       switch (cmd) {
+        case 'graphics_mode':
+          if (!win || window.failGraphics) throw 'boxSettingFailed';
+          if (args.on!==null) window.savedGraphics=args.on;
+          return {saved:!!window.savedGraphics,managed:!!window.managedGraphics,requested:false};
         case 'box_settings':
           if (args.action !== 'read') window.sampleSettings[args.action] = args.on;
           return { ...window.sampleSettings };
@@ -197,12 +201,39 @@ window.addEventListener('load', async () => {
       return;
     }
     check(get('lang').value === loc, 'remembered locale');
+    check(!get('appSettings').open && !get('openSettings').hidden,'settings entry');
+    get('openSettings').focus();
+    await click('openSettings');
+    check(get('appSettings').open && get('lang').closest('dialog')===get('appSettings'),'settings grouping');
+    check(!get('boxPrefs').hidden===win,'desktop integration platform');
+    check(get('appSettings').scrollWidth<=get('appSettings').clientWidth,'settings width');
+    check(get('versionButton').parentElement===get('prefLinks'),'version entry');
+    if(win){
+      check(!get('software').checked&&!get('software').disabled,'render default');
+      await click('software');
+      check(get('software').checked&&get('graphicsState').textContent,'pending restart');
+      window.failGraphics=true;
+      await click('software');
+      check(get('prefAlert').textContent&&get('software').checked,'restore on failure');
+      window.failGraphics=false;
+      await click('software');
+      check(!get('software').checked&&!get('graphicsState').textContent,'render revert');
+      await click('boxPrefs');
+      check(get('deskDialog').open&&get('desktopLayer')&&!get('desktopLayer').checked,'desktop settings');
+      document.querySelector('#deskDialog [data-do="close"]').click();
+      check(get('appSettings').open,'back to settings');
+    }else check(get('graphics').hidden,'omit unsupported graphics');
+    await click('finishPrefs');
+    check(!get('appSettings').open&&document.activeElement===get('openSettings'),'settings return');
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:',',ctrlKey:true}));
+    check(get('appSettings').open,'Ctrl comma');
     get('lang').value = loc === 'zh' ? 'en' : 'zh';
     get('lang').dispatchEvent(new Event('change'));
     check(get('title').textContent === (loc === 'en' ? '文件归档' : 'Organize files'), 'switch');
     get('lang').value = loc;
     get('lang').dispatchEvent(new Event('change'));
     check(localStorage.getItem('locale') === loc, 'locale');
+    await click('finishPrefs');
     check(get('title').textContent === (loc === 'zh' ? '文件归档' : 'Organize files'), 'title');
     check(get('action').disabled, 'precondition');
     await click('source');
