@@ -39,6 +39,7 @@ jobs:
       - run: node tests/messages.cjs
       - run: node tests/idle.cjs
       - run: node tests/box-sync.cjs
+      - run: node tests/icon-base64.cjs
       - run: node tests/arm-capacity.cjs
       - if: runner.os == 'Windows'
         run: node tests/ui.cjs "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"

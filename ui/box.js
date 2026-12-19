@@ -190,6 +190,15 @@
       command(t('boxRemove'), () => transfer(i, null));
     });
   }
+  function bytesToBase64(bytes) {
+    // Avoid Array.from(...).join(''), which creates one short-lived JS string
+    // per byte and doubles the peak allocation while a batch of icons loads.
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 8192) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+    }
+    return btoa(binary);
+  }
   function setIcon(b, url) {
     const img = document.createElement('img');
     img.alt = '';
@@ -276,8 +285,7 @@
           if (!slot || pendingIcons.get(id) !== slot) continue;
           const b = grid.querySelector('[data-id="' + id + '"]');
           if (!b || b.dataset.stamp !== slot.stamp) continue;
-          const url = 'data:image/png;base64,' +
-            btoa(Array.from(new Uint8Array(data), (v) => String.fromCharCode(v)).join(''));
+          const url = 'data:image/png;base64,' + bytesToBase64(new Uint8Array(data));
           cache.set(id, { stamp: slot.stamp, url });
           setIcon(b, url);
         }
