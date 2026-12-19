@@ -1,6 +1,6 @@
 {
   "productName": "FileSort",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "identifier": "io.github.yemuysy.filesort",
   "build": { "frontendDist": "ui" },
   "app": {

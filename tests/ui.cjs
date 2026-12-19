@@ -13,6 +13,8 @@ try {
     'updates.js',
     'memory.js',
     'messages.js',
+    'keys.js',
+    'settings.js',
     'style.css',
     'desk.css',
     'desk.js',
@@ -21,25 +23,34 @@ try {
     'box.js',
   ])
     fs.copyFileSync('ui/' + x, path.join(dir, x));
+  fs.copyFileSync('tests/ime.js', path.join(dir, 'ime.js'));
   fs.copyFileSync('tests/desktop.js', path.join(dir, 'desktop.js'));
   fs.copyFileSync('tests/boxes.js', path.join(dir, 'boxes.js'));
+  const settings = path.join(dir, 'settings.html');
+  fs.writeFileSync(
+    settings,
+    fs.readFileSync('ui/settings.html', 'utf8')
+      .replace('<script defer', '<script src="ime.js"></script><script defer'),
+  );
   const sample = path.join(dir, 'box.html');
   fs.writeFileSync(
     sample,
     fs
       .readFileSync('ui/box.html', 'utf8')
-      .replace('<script defer', '<script src="boxes.js"></script><script defer'),
+      .replace('<script defer', '<script src="ime.js"></script><script src="boxes.js"></script><script defer'),
   );
   const file = path.join(dir, 'test.html');
   fs.writeFileSync(
     file,
     fs
       .readFileSync('ui/index.html', 'utf8')
-      .replace('<script defer', '<script src="desktop.js"></script><script defer'),
+      .replace('<script defer', '<script src="ime.js"></script><script src="desktop.js"></script><script defer'),
   );
   for (const [key, width, dark] of [
     ['zh-slider-0', 330, false],
     ['en-slider-1', 500, true],
+    ['zh-settings', 450, false],
+    ['en-settings', 540, true],
     ['zh', 1130, false],
     ['zh-win-desk', 1130, false],
     ['en-win-desk', 900, true],
@@ -64,9 +75,10 @@ try {
       '--dump-dom',
     ];
     if (dark) args.push('--force-dark-mode');
+    const page = key.includes('slider') ? sample : key.includes('settings') ? settings : file;
     const p = spawnSync(
       browser,
-      [...args, pathToFileURL(key.includes('slider') ? sample : file).href + '#' + key],
+      [...args, pathToFileURL(page).href + '#' + key],
       {
         encoding: 'utf8',
         windowsHide: true,

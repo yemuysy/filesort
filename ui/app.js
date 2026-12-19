@@ -501,7 +501,7 @@ $('side').onclick = () => {
   label($('side'), t($('sidebar').hidden ? 'show' : 'hide'));
 };
 document.addEventListener('keydown', (e) => {
-  if (busy || document.querySelector('dialog[open]') || !(e.ctrlKey || e.metaKey)) return;
+  if (textKeys.skip(e) || busy || document.querySelector('dialog[open]') || !(e.ctrlKey || e.metaKey)) return;
   const key = e.key.toLowerCase();
   if (['b', 'f', 'r'].includes(key)) e.preventDefault();
   if (key === 'b') $('side').click();
@@ -554,7 +554,7 @@ window.showLocalSettings=()=>{
 $('openSettings').onclick=window.showLocalSettings;
 $('openSettings').hidden=!!macSettings;
 document.addEventListener('keydown',e=>{
-  if(!macSettings && e.ctrlKey && e.key===',' && !e.altKey && !e.shiftKey && !e.isComposing){
+  if(!macSettings && e.ctrlKey && e.key===',' && !e.altKey && !e.shiftKey && !e.metaKey && !textKeys.skip(e)){
     e.preventDefault();window.showLocalSettings();
   }
 });

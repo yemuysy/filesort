@@ -329,6 +329,17 @@ window.addEventListener('load', async () => {
     }
     iconBatch = null;
     show(fakeRows);
+    get('menu').focus();
+    get('menu').click();
+    get('options').children[1].click();
+    const renameCount = () => sent.filter((m) => m.action === 'rename').length;
+    const prior = renameCount();
+    const candidate = locale ? 'New title' : '中文名称';
+    const confirmName = checkNameInput(get('options').querySelector('input'), get('panel'), candidate);
+    if (renameCount() !== prior) throw Error('premature rename');
+    confirmName();
+    if (document.activeElement !== get('menu')) throw Error('rename focus');
+    if (sent.at(-1).name !== candidate || renameCount() !== prior + 1) throw Error('rename count');
     get('name').dispatchEvent(new Event('dblclick'));
     get('options').querySelector('input').value = 'Demo';
     get('options').querySelector('button').click();

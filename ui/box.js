@@ -163,7 +163,9 @@
       opts.append(input);
       const button = command(t('deskSave'), save);
       input.onkeydown = (e) => {
-        if (e.key === 'Enter') button.click();
+        if (e.key !== 'Enter' || textKeys.skip(e) || !panel.open || !input.isConnected) return;
+        e.preventDefault();
+        button.click();
       };
     });
     input.select();

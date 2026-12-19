@@ -225,6 +225,11 @@ window.addEventListener('load', async () => {
     }else check(get('graphics').hidden,'omit unsupported graphics');
     await click('finishPrefs');
     check(!get('appSettings').open&&document.activeElement===get('openSettings'),'settings return');
+    for (const opts of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, ...opts }));
+      check(!get('appSettings').open, 'IME Ctrl comma ' + JSON.stringify(opts));
+      document.dispatchEvent(new KeyboardEvent('keyup', { key: ',' }));
+    }
     document.dispatchEvent(new KeyboardEvent('keydown',{key:',',ctrlKey:true}));
     check(get('appSettings').open,'Ctrl comma');
     get('lang').value = loc === 'zh' ? 'en' : 'zh';
@@ -328,7 +333,30 @@ window.addEventListener('load', async () => {
         await click('newGroup');
         const key = custom().dataset.key;
         check(!get('deskDialog').open && boxHub.has(key), 'immediate box');
-        check(desktopPane.rename(key, zh ? '日常' : 'Everyday'), 'rename');
+        const expected = zh ? '日常' : 'Everyday';
+        const editEntry = () => custom().querySelector('.deskHead .more');
+        editEntry().focus();
+        editEntry().click();
+        const previous = custom().querySelector('.fold strong').textContent;
+        const write = Storage.prototype.setItem;
+        try {
+          Storage.prototype.setItem = function (name, value) {
+            if (name === 'filesort.desktop.v1') throw Error('synthetic write failure');
+            write.call(this, name, value);
+          };
+          get('deskName').value = expected;
+          act('deskSave');
+          check(get('deskDialog').open && get('deskAlert').textContent, 'write failure');
+          check(document.activeElement === get('deskName'), 'retry focus');
+        } finally {
+          Storage.prototype.setItem = write;
+        }
+        const commit = checkNameInput(get('deskName'), get('deskDialog'), expected);
+        check(custom().querySelector('.fold strong').textContent === previous, 'premature Windows rename');
+        commit();
+        check(custom().querySelector('.fold strong').textContent === expected, 'Windows rename');
+        check(document.activeElement === editEntry(), 'rename focus');
+        check(desktopPane.rename(key, expected), 'rename');
         const message = async (data) => {
           boxChannel.onmessage({ data: { key, ...data } });
           await new Promise((r) => setTimeout(r, 25));
@@ -452,8 +480,9 @@ window.addEventListener('load', async () => {
       get('deskName').value = 'Folders';
       act('deskSave');
       check(get('deskAlert').textContent.length > 0, 'name conflict');
-      get('deskName').value = zh ? '常用' : 'Favorites';
-      act('deskSave');
+      const confirmName = checkNameInput(get('deskName'), get('deskDialog'), zh ? '常用' : 'Favorites');
+      check(!custom(), 'premature creation');
+      confirmName();
       check(!!custom(), 'created');
       query('.deskTile .more').click();
       get('deskDestination').value = custom().dataset.key;

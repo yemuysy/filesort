@@ -28,9 +28,12 @@
     draw();
  };
  const dismiss=()=>invoke('dismiss_settings').catch(()=>window.close());
- document.querySelector('form').onsubmit=e=>{e.preventDefault();dismiss();};
+ document.querySelector('form').onsubmit=e=>{
+    if(e.defaultPrevented)return;
+    e.preventDefault();dismiss();
+ };
  document.addEventListener('keydown',e=>{
-    if(e.key==='Escape'&&!e.isComposing&&!document.querySelector('dialog[open]')){
+    if(e.key==='Escape'&&!textKeys.skip(e)&&!document.querySelector('dialog[open]')){
       e.preventDefault();dismiss();
     }
  });

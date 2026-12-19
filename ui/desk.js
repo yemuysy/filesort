@@ -173,8 +173,9 @@ const desktopPane = (() => {
       buttons.append(submit);
     }
     $('deskForm').onsubmit = (e) => {
+      if (e.defaultPrevented) return;
       e.preventDefault();
-      if (fn && fn() !== false) modal.close();
+      if (fn && fn() !== false && modal.open) modal.close();
     };
     modal.showModal();
     cancel.focus();
@@ -198,6 +199,17 @@ const desktopPane = (() => {
     name.value = g ? title(g) : '';
     dialog(t(g ? 'groupEdit' : createBox ? 'boxCreate' : 'newGroup'), 'deskSave', () => {
       const value = name.value.trim();
+      // A failed save can rebuild the list. Resolve the current group before every retry.
+      // 保存失败可能重建列表，重试前重新定位分组。
+      if (g) {
+        const current = groups.find((row) => row.key === g.key);
+        if (!current) {
+          say('deskAlert', t('deskChanged'));
+          name.focus();
+          return false;
+        }
+        g = current;
+      }
       if (
         !value ||
         types.some(
@@ -216,15 +228,22 @@ const desktopPane = (() => {
       });
       if (!ok) {
         say('deskAlert', t(flash));
+        name.focus();
         return false;
       }
-      if (createBox) window.boxHub.show(groups[0].key);
-      if (!g) {
-        $('deskSearch').value = '';
-        $('deskScope').value = 'all';
-        $('deskScroll').scrollTop = 0;
-        render();
+      if (g) {
+        // Rendering replaces the original menu button. Restore focus by stable ID.
+        // 列表重绘后原按钮已失效，按分组标识恢复焦点。
+        modal.close();
+        const menu = $('deskScroll').querySelector('[data-key="' + g.key + '"] .deskHead .more');
+        (menu || $('deskSearch')).focus({ preventScroll: true });
+        return;
       }
+      if (createBox) window.boxHub.show(groups[0].key);
+      $('deskSearch').value = '';
+      $('deskScope').value = 'all';
+      $('deskScroll').scrollTop = 0;
+      render();
     });
     inputLabel('groupName', name);
     if (g) {

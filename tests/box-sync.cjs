@@ -194,6 +194,7 @@ async function scenario(locale) {
       return run(src);
     };
     load('messages');
+    load('keys');
     return { get, run, load };
   }
   const main = ctrl('main');

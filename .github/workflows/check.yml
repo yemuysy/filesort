@@ -27,6 +27,8 @@ jobs:
       - run: rustup update stable --no-self-update
       - run: rustup default stable
       - run: node scripts/check.cjs
+      - run: node --check ui/keys.js
+      - run: node --check tests/ime.js
       - run: node --check ui/app.js
       - run: node --check ui/settings.js
       - run: node --check ui/updates.js
