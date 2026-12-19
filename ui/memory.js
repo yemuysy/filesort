@@ -5,11 +5,16 @@
 
   let low = false;
   let timer;
+  let request = 0;
   function setIdle(idle) {
     if (low === idle) return;
     low = idle;
+    const current = ++request;
     invoke('webview_memory', { idle }).catch(() => {
-      if (low === idle) low = !idle;
+      // A stale IPC failure must not undo a newer foreground/background
+      // decision. Otherwise rapid focus changes can leave the WebView at the
+      // wrong memory target until another event arrives.
+      if (request === current && low === idle) low = !idle;
     });
   }
 
