@@ -3,7 +3,6 @@
   const $ = (id) => document.getElementById(id),
     hub = new BroadcastChannel('filesort-boxes');
   const invoke = (cmd, data) => window.__TAURI__.core.invoke(cmd, data);
-  const nativeContext = navigator.userAgent?.includes('Windows') === true;
   const action = (action) => invoke('box_action', { action });
   let lang = (localStorage.getItem('locale') || navigator.language).startsWith('zh') ? 0 : 1;
   const t = (k) => (messages[k] || messages.boxError)[lang];
@@ -184,8 +183,8 @@
   }
   function tools(i) {
     menu(() => {
-      if (i.kind === 'recycleBin') command(t('deskOpen'), () => open(i));
-      else command(t('deskReveal'), () => open(i, true));
+      command(t('deskOpen'), () => open(i));
+      if (i.kind !== 'recycleBin') command(t('deskReveal'), () => open(i, true));
       for (const g of choices.filter((g) => g.key !== key))
         command(t('boxMove') + ' · ' + g.name, () => transfer(i, g.key));
       command(t('boxRemove'), () => transfer(i, null));
@@ -322,23 +321,18 @@
     b.ondblclick = () => {
       if (!suppress) open(i);
     };
-    b.oncontextmenu = async (e) => {
+    // WebView2 can consume a physical right-button press without dispatching
+    // contextmenu on a transparent, always-on-bottom window. Handle both
+    // phases so the item menu is always reachable. Once the dialog is open,
+    // the later contextmenu phase must not create a second dialog.
+    const showContext = (e) => {
       e.preventDefault();
-      if (!nativeContext) {
-        tools(i);
-        return;
-      }
-      try {
-        // The native command rechecks id/stamp and invokes the real Shell menu.
-        // 原生命令会重新核对 id/stamp，再显示应用自己的 Shell 菜单。
-        await invoke('desktop_context', { id: i.id, stamp: i.stamp });
-      } catch (error) {
-        // A changed catalog falls back to the FileSort menu so the action is
-        // still recoverable. Other failures remain visible to the user.
-        if (error === 'deskContext') tools(i);
-        else note(Object.hasOwn(messages, error) ? error : 'deskOpenError');
-      }
+      e.stopPropagation();
+      hub.postMessage({ type: 'close-context', key });
+      if (panel.open) return;
+      tools(i);
     };
+    b.oncontextmenu = (e) => showContext(e);
     b.onkeydown = (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -392,6 +386,10 @@
       }, 60);
     }
     b.onpointerdown = (e) => {
+      if (e.button === 2) {
+        showContext(e);
+        return;
+      }
       if (e.button !== 0 || e.isPrimary === false) return;
       drag?.cancel();
       suppress = false;
@@ -555,6 +553,24 @@
     e.preventDefault();
     more();
   };
+  // A menu is a single transient surface across all box windows. Any
+  // interaction with another box tells the other WebView to close its menu.
+  // A click inside the current dialog is left to the command handler, while
+  // a click on the modal backdrop closes the dialog without opening another.
+  const announceInteraction = (e) => {
+    if (panel.open && panel.contains(e.target)) return;
+    if (panel.open) panel.close();
+    hub.postMessage({ type: 'close-context', key });
+  };
+  document.addEventListener('pointerdown', announceInteraction, true);
+  document.addEventListener('click', announceInteraction, true);
+  panel.addEventListener('click', (e) => {
+    if (e.target === panel) panel.close();
+  });
+  // A right-button press can move the WebView target to the modal dialog
+  // before the item's bubbling handler sees contextmenu. Prevent the browser
+  // menu at capture phase so only FileSort's item menu remains visible.
+  document.addEventListener('contextmenu', (e) => e.preventDefault(), true);
   grid.oncontextmenu = (e) => {
     if (e.target.closest('button')) return;
     e.preventDefault();
@@ -608,6 +624,10 @@
     }, 200);
   };
   hub.onmessage = ({ data: m }) => {
+    if (m?.type === 'close-context') {
+      if (m.key !== key && panel.open) panel.close();
+      return;
+    }
     if (m?.key !== key) return;
     if (m.type === 'state') render(m);
     if (m.added) note(m.added === 1 ? 'boxAddedOne' : 'boxAdded', m.added);
