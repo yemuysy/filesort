@@ -245,8 +245,15 @@ async function scenario(locale) {
   assert.equal(item(0).className, 'available');
   assert.equal(box.get('toast').hidden, true, 'A resolved warning must dismiss');
   const contexts = () => log.filter((x) => x.cmd === 'desktop_context');
-  await item(0).oncontextmenu({ preventDefault() {} });
-  assert.equal(contexts().length, 1, 'Windows box right-click must request native Shell menu');
+  item(0).onpointerdown({ button: 2, preventDefault() {}, stopPropagation() {} });
+  assert.equal(box.get('panel').open, true, 'Windows box right-button must open item menu');
+  assert.equal(box.get('options').children[0].textContent, title('deskOpen'), 'Item menu must open directly');
+  const menuSize = box.get('options').children.length;
+  await item(0).oncontextmenu({ preventDefault() {}, stopPropagation() {} });
+  assert.equal(box.get('panel').open, true, 'contextmenu must keep item menu open');
+  assert.equal(box.get('options').children.length, menuSize, 'Right-click must not duplicate the dialog');
+  box.get('panel').close();
+  assert.equal(contexts().length, 0, 'Item menu must not depend on a blocked native popup');
   const stay = item(0);
   await main.get('refresh').onclick();
   await tick();

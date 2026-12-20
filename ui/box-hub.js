@@ -347,7 +347,8 @@ window.boxHub = (() => {
   }
   async function start(mode) {
     if (mode === 'normal') return;
-    if (mode === 'restore' && !previous().length) {
+    const keys = previous();
+    if (mode === 'restore' && !keys.length) {
       await call('quit');
       return;
     }
@@ -357,7 +358,7 @@ window.boxHub = (() => {
     if (mode === 'restore' || mode === 'reopen') {
       restoring = true;
       try {
-        for (const key of previous()) await show(key, false);
+        for (const key of keys) await show(key, false);
       } finally {
         restoring = false;
         collect();
