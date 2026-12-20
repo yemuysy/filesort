@@ -13,6 +13,7 @@ class El {
     this.children = [];
     this.textContent = '';
     this.className = '';
+    this.listeners = new Map();
   }
   setAttribute(k, v) {
     this[k] = v;
@@ -20,7 +21,17 @@ class El {
   removeAttribute(k) {
     delete this[k];
   }
-  addEventListener() {}
+  addEventListener(type, listener) {
+    const list = this.listeners.get(type) ?? [];
+    list.push(listener);
+    this.listeners.set(type, list);
+  }
+  dispatch(type, event = {}) {
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+  }
+  contains(node) {
+    return node === this || this.children.some((child) => child?.contains?.(node));
+  }
   focus() {}
   close() {
     this.open = false;
@@ -101,7 +112,7 @@ async function scenario(locale) {
       ['locale', locale],
       ['filesort.desktop.v1', JSON.stringify({ version: 1, groups })],
     ]);
-  function ctrl(win) {
+  function ctrl(win, boxKey = key) {
     const elements = {};
     const get = (id) => (elements[id] ??= new El(id));
     for (const id of ['refresh', 'deskFoot', 'boxMenu', 'newGroup']) get(id).append(new El('span'));
@@ -122,7 +133,7 @@ async function scenario(locale) {
         case 'release_info':
           return { windows: true };
         case 'box_action':
-          return args.action === 'id' ? key : null;
+          return args.action === 'id' ? boxKey : null;
         case 'box_mode':
           return 'normal';
         case 'tray_language':
@@ -160,7 +171,8 @@ async function scenario(locale) {
           throw Error(cmd);
       }
     };
-    const document = {
+    const document = new El('#document');
+    Object.assign(document, {
       getElementById: get,
       documentElement: new El('html'),
       body: new El('body'),
@@ -169,8 +181,7 @@ async function scenario(locale) {
       createDocumentFragment: () => new El('#'),
       querySelector: (q) => (q === 'header' ? get('header') : null),
       querySelectorAll: () => [],
-      addEventListener() {},
-    };
+    });
     const globals = {
       document,
       console,
@@ -198,7 +209,7 @@ async function scenario(locale) {
     };
     load('messages');
     load('keys');
-    return { get, run, load };
+    return { get, run, load, document };
   }
   const main = ctrl('main');
   main.load('app');
@@ -252,6 +263,15 @@ async function scenario(locale) {
   await item(0).oncontextmenu({ preventDefault() {}, stopPropagation() {} });
   assert.equal(box.get('panel').open, true, 'contextmenu must keep item menu open');
   assert.equal(box.get('options').children.length, menuSize, 'Right-click must not duplicate the dialog');
+  box.document.dispatch('pointerdown', { target: box.get('grid') });
+  assert.equal(box.get('panel').open, false, 'Clicking box content must close the item menu');
+  item(0).onpointerdown({ button: 2, preventDefault() {}, stopPropagation() {} });
+  assert.equal(box.get('panel').open, true, 'Item menu must reopen after outside dismissal');
+  const other = ctrl('other', 'other22');
+  await other.load('box');
+  await tick();
+  other.document.dispatch('pointerdown', { target: other.get('grid') });
+  assert.equal(box.get('panel').open, false, 'Clicking another box must close the current menu');
   box.get('panel').close();
   assert.equal(contexts().length, 0, 'Item menu must not depend on a blocked native popup');
   const stay = item(0);
