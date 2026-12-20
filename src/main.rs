@@ -164,6 +164,17 @@ async fn desktop_open(id: String, stamp: String, reveal: bool) -> Result<()> {
         .await
         .map_err(|_| "failed")?
 }
+#[cfg(windows)]
+#[tauri::command]
+async fn desktop_context(window: tauri::WebviewWindow, id: String, stamp: String) -> Result<()> {
+    if !window.label().starts_with("box-") {
+        return Err("deskContext");
+    }
+    let owner = window.hwnd().map_err(|_| "deskContext")?.0 as isize;
+    tauri::async_runtime::spawn_blocking(move || filesort::desktop::context(&id, &stamp, owner))
+        .await
+        .map_err(|_| "failed")?
+}
 #[tauri::command]
 async fn desktop_layout(data: Option<String>) -> Result<Option<String>> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -319,6 +330,8 @@ fn main() {
             desktop_list,
             desktop_layout,
             desktop_open,
+            #[cfg(windows)]
+            desktop_context,
             pick,
             preview,
             progress,

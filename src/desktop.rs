@@ -304,11 +304,31 @@ pub fn open(id: &str, stamp: &str, reveal: bool) -> Result<()> {
         Ok(())
     }
 }
+/// Show the Windows Shell context menu for one catalog item. The catalog and
+/// stamp are rechecked before any shell extension is called.
+/// 为单个桌面项目显示 Windows Shell 原生右键菜单。调用 Shell 扩展前重新核对清单和版本戳。
+pub fn context(id: &str, stamp: &str, owner: isize) -> Result<()> {
+    #[cfg(windows)]
+    {
+        if id == recycle::id() {
+            return recycle::context(stamp, owner);
+        }
+        let catalog = inventory()?;
+        let path = catalog.resolve(id, stamp, false)?;
+        win::context(path, owner)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (id, stamp, owner);
+        Err("deskContext")
+    }
+}
+
 #[cfg(windows)]
 mod win {
     use super::*;
     use windows::{
-        core::{Interface, HSTRING, PCWSTR},
+        core::{Interface, HSTRING, PCSTR, PCWSTR},
         Win32::{
             Storage::FileSystem::GetDriveTypeW,
             System::Com::*,
@@ -411,6 +431,90 @@ mod win {
         } else {
             Ok(())
         }
+    }
+
+    /// Display and invoke the real Shell menu for a filesystem path. The
+    /// caller owns the STA and the path has already passed catalog validation.
+    pub fn context(path: &Path, owner: isize) -> Result<()> {
+        let _com = Apartment::new().ok_or("deskContext")?;
+        let mut pidl = std::ptr::null_mut();
+        unsafe {
+            SHParseDisplayName(&HSTRING::from(path.as_os_str()), None, &mut pidl, 0, None)
+                .map_err(|_| "deskChanged")?;
+        }
+        if pidl.is_null() {
+            return Err("deskChanged");
+        }
+        let result = unsafe { context_pidl(pidl, owner) };
+        unsafe { CoTaskMemFree(Some(pidl.cast())) };
+        result
+    }
+
+    /// Same menu path for virtual Shell objects such as Recycle Bin. The PIDL
+    /// remains owned by the caller and is never freed here.
+    pub(super) unsafe fn context_pidl(
+        pidl: *const windows::Win32::UI::Shell::Common::ITEMIDLIST,
+        owner: isize,
+    ) -> Result<()> {
+        use std::ptr::null_mut;
+        use windows::Win32::{
+            Foundation::{HWND, POINT},
+            UI::WindowsAndMessaging::{
+                CreatePopupMenu, DestroyMenu, GetCursorPos, PostMessageW, SetForegroundWindow,
+                TrackPopupMenu, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_NULL,
+            },
+        };
+        if pidl.is_null() {
+            return Err("deskChanged");
+        }
+        let mut child = null_mut();
+        let folder: IShellFolder =
+            SHBindToParent(pidl, Some(&mut child)).map_err(|_| "deskContext")?;
+        if child.is_null() {
+            return Err("deskContext");
+        }
+        let menu: IContextMenu = folder
+            .GetUIObjectOf(HWND(owner as _), &[child as *const _], None)
+            .map_err(|_| "deskContext")?;
+        let popup = CreatePopupMenu().map_err(|_| "deskContext")?;
+        if popup.0.is_null() {
+            return Err("deskContext");
+        }
+        let queried = menu.QueryContextMenu(popup, 0, 1, 0x7fff, CMF_NORMAL);
+        if queried.is_err() {
+            DestroyMenu(popup).ok();
+            return Err("deskContext");
+        }
+        let mut point = POINT::default();
+        if GetCursorPos(&mut point).is_err() {
+            DestroyMenu(popup).ok();
+            return Err("deskContext");
+        }
+        let hwnd = HWND(owner as _);
+        let _ = SetForegroundWindow(hwnd);
+        let flags = TPM_RETURNCMD | TPM_RIGHTBUTTON;
+        let selected = TrackPopupMenu(popup, flags, point.x, point.y, Some(0), hwnd, None);
+        // Required by the Shell when a popup is owned by a non-Explorer window.
+        let _ = PostMessageW(
+            Some(hwnd),
+            WM_NULL,
+            windows::Win32::Foundation::WPARAM(0),
+            windows::Win32::Foundation::LPARAM(0),
+        );
+        DestroyMenu(popup).ok();
+        let selected = selected.0 as u32;
+        if selected == 0 {
+            return Ok(());
+        }
+        let verb = (selected - 1) as usize as *const u8;
+        let info = CMINVOKECOMMANDINFO {
+            cbSize: std::mem::size_of::<CMINVOKECOMMANDINFO>() as u32,
+            hwnd,
+            lpVerb: PCSTR(verb),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        menu.InvokeCommand(&info).map_err(|_| "deskContext")
     }
 }
 #[cfg(test)]

@@ -146,6 +146,9 @@ async function scenario(locale) {
         case 'desktop_open':
           if (args.stamp !== stamp) throw 'deskChanged';
           return;
+        case 'desktop_context':
+          if (args.stamp !== stamp) throw 'deskChanged';
+          return;
         case 'box_icons': {
           if (args.stamps.length !== args.ids.length || args.stamps.some((s) => s !== stamp))
             throw Error('Wrong icon target version');
@@ -171,7 +174,7 @@ async function scenario(locale) {
     const globals = {
       document,
       console,
-      navigator: { language: locale },
+      navigator: { language: locale, userAgent: 'Windows NT 10.0' },
       BroadcastChannel: Bus,
       btoa,
       localStorage: { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v) },
@@ -241,6 +244,9 @@ async function scenario(locale) {
   );
   assert.equal(item(0).className, 'available');
   assert.equal(box.get('toast').hidden, true, 'A resolved warning must dismiss');
+  const contexts = () => log.filter((x) => x.cmd === 'desktop_context');
+  await item(0).oncontextmenu({ preventDefault() {} });
+  assert.equal(contexts().length, 1, 'Windows box right-click must request native Shell menu');
   const stay = item(0);
   await main.get('refresh').onclick();
   await tick();

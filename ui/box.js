@@ -3,6 +3,7 @@
   const $ = (id) => document.getElementById(id),
     hub = new BroadcastChannel('filesort-boxes');
   const invoke = (cmd, data) => window.__TAURI__.core.invoke(cmd, data);
+  const nativeContext = navigator.userAgent?.includes('Windows') === true;
   const action = (action) => invoke('box_action', { action });
   let lang = (localStorage.getItem('locale') || navigator.language).startsWith('zh') ? 0 : 1;
   const t = (k) => (messages[k] || messages.boxError)[lang];
@@ -321,9 +322,22 @@
     b.ondblclick = () => {
       if (!suppress) open(i);
     };
-    b.oncontextmenu = (e) => {
+    b.oncontextmenu = async (e) => {
       e.preventDefault();
-      tools(i);
+      if (!nativeContext) {
+        tools(i);
+        return;
+      }
+      try {
+        // The native command rechecks id/stamp and invokes the real Shell menu.
+        // 原生命令会重新核对 id/stamp，再显示应用自己的 Shell 菜单。
+        await invoke('desktop_context', { id: i.id, stamp: i.stamp });
+      } catch (error) {
+        // A changed catalog falls back to the FileSort menu so the action is
+        // still recoverable. Other failures remain visible to the user.
+        if (error === 'deskContext') tools(i);
+        else note(Object.hasOwn(messages, error) ? error : 'deskOpenError');
+      }
     };
     b.onkeydown = (e) => {
       if (e.key === 'Enter') {

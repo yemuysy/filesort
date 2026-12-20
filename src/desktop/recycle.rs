@@ -74,6 +74,15 @@ pub(super) fn open(stamp: &str, reveal: bool) -> Result<()> {
     .ok_or("deskOpenError")
 }
 
+pub(super) fn context(stamp: &str, owner: isize) -> Result<()> {
+    if stamp != entry().stamp {
+        return Err("deskChanged");
+    }
+    with_id(|bin| unsafe { super::win::context_pidl(bin, owner) })
+        .and_then(|result| result.ok())
+        .ok_or("deskContext")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
